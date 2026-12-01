@@ -1,3 +1,4 @@
+// env-refresh-signsecret-1796094591
 // 中转链接签名签发接口
 // GET /api/sign?key=<按钮key>&pid=<商品id>
 // 返回 { success:true, ts:<毫秒时间戳>, sig:<HMAC-SHA256十六进制> }
