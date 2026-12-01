@@ -1,4 +1,5 @@
 import { getButtonMap, buildTransitHtml } from '../_lib.js';
+import { verifySig } from '../_sign.js';
 
 export async function onRequestGet(context) {
   const { request, params } = context;
@@ -6,6 +7,8 @@ export async function onRequestGet(context) {
   const url = new URL(request.url);
   const pid = url.searchParams.get('pid');
   const scheme = url.searchParams.get('scheme'); // 'taobao' 强制裸 scheme（仅安卓，鸿蒙不兼容）
+  const ts = url.searchParams.get('ts');
+  const sig = url.searchParams.get('sig');
 
   let map;
   try {
@@ -29,6 +32,17 @@ export async function onRequestGet(context) {
       '<!doctype html><meta charset="utf-8"><body style="font-family:-apple-system,BlinkMacSystemFont,\'PingFang SC\',sans-serif;text-align:center;padding:56px 16px;color:#333;background:#fff"><h3>该二维码已失效，请重新生成</h3></body>',
       { status: 404, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
     );
+  }
+
+  // pid 绑定验签：签名缺失或校验失败一律拒绝，堵死"改 pid 蹭推广参数"
+  if (env.SIGN_ENFORCE !== '0') {
+    const sigOk = await verifySig(env, key, pid, ts, sig);
+    if (!sigOk) {
+      return new Response(
+        '<!doctype html><meta charset="utf-8"><body style="font-family:-apple-system,BlinkMacSystemFont,\'PingFang SC\',sans-serif;text-align:center;padding:56px 16px;color:#c53030;background:#fff"><h3>链接校验失败</h3><p>该二维码已被修改或已过期，请在软件内重新生成</p></body>',
+        { status: 403, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+      );
+    }
   }
 
   let target = entry.url;

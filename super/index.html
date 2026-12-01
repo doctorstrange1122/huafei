@@ -287,37 +287,10 @@
         .input-section input:focus { outline: none; border-color: var(--input-focus); }
         .input-section input::placeholder { color: var(--placeholder); }
 
-        /* 自定义文字 / 自定义链接 并排布局 */
+        /* 自定义文字布局 */
         .custom-input-section { display: flex; gap: 10px; align-items: flex-end; }
         .custom-field { min-width: 0; }
-        .custom-text-field { flex: 0 0 42%; }
-        .custom-link-field { flex: 1; min-width: 0; }
-        .custom-link-field .input-row { display: flex; align-items: center; gap: 0; margin: 0; }
-        .custom-link-field .input-row input {
-            flex: 1; min-width: 0;
-            height: 34px; box-sizing: border-box;
-            padding: 0 10px; font-size: 14px;
-            border-top-right-radius: 0;
-            border-bottom-right-radius: 0;
-            border-right: none;
-        }
-        .generate-custom-btn {
-            flex-shrink: 0; padding: 0 10px; height: 34px; border: none;
-            border-radius: 0 10px 10px 0; cursor: pointer; white-space: nowrap;
-            color: #fff; font-size: 12px; font-weight: 600;
-            background: linear-gradient(135deg, #c2c7cc, #aeb3b8);
-            box-shadow: 0 3px 10px rgba(174,179,184,0.25);
-        }
-        .generate-custom-btn:active { opacity: .9; }
-        .save-custom-btn {
-            flex-shrink: 0; padding: 0 10px; height: 34px; border: none;
-            border-radius: 0; cursor: pointer; white-space: nowrap;
-            color: #fff; font-size: 12px; font-weight: 600;
-            background: linear-gradient(135deg, #7a93ac, #6b82a0);
-            box-shadow: 0 3px 10px rgba(110,130,160,0.25);
-        }
-        .save-custom-btn:active { opacity: .9; }
-        .save-custom-btn:disabled { opacity: .6; cursor: default; }
+        .custom-text-field { flex: 1; }
 
         /* 右侧操作区：当前商品id面板（分行显示 id 与复制按钮） */
         .product-id-panel {
@@ -1280,14 +1253,6 @@
                 <label for="customText">自定义文字（选填）</label>
                 <input type="text" id="customText" placeholder="备注信息，如商品名称">
             </div>
-            <div class="custom-field custom-link-field">
-                <label for="customLink">自定义链接（测试专用）</label>
-                <div class="input-row">
-                    <input type="text" id="customLink" placeholder="粘贴带 itemIds= 的链接">
-                    <button type="button" class="save-custom-btn" id="saveCustomLinkBtn" onclick="saveCustomLinkToBackend()">保存</button>
-                    <button type="button" class="generate-custom-btn" onclick="generateCustomQR()">生成</button>
-                </div>
-            </div>
         </div>
 
         <div class="input-section">
@@ -1906,8 +1871,6 @@
         function clearInput() {
             document.getElementById('productLink').value = '';
             document.getElementById('customText').value = '';
-            const customLink = document.getElementById('customLink');
-            if (customLink) customLink.value = '';
         }
 
         // ====== 常用 id 功能 ======
@@ -3862,80 +3825,6 @@ async function resolveProductId(productLink) {
             return result;
         }
 
-        // 当前已保存的自定义 key（每链接一个随机 key，存内存 + localStorage 兜底）
-        let _customSelfKey = '';
-        // 页面加载时从 localStorage 恢复已保存的 key，避免刷新后丢失导致重新保存换 key
-        try {
-            const k = localStorage.getItem('ronghe_custom_self_key');
-            if (k) _customSelfKey = k;
-        } catch (e) {}
-
-        // 把自定义链接写入后端查表（每链接一个随机 key，保留最近 20 条）
-        // 二维码走 /r/<key>?pid=..，真实链接由后端查表返回，不含任何百分号参数
-        async function saveCustomLinkToBackend(showAlert) {
-            if (showAlert === undefined) showAlert = true;
-            const url = (document.getElementById('customLink').value || '').trim();
-            if (!url) { if (showAlert) alert('请先输入自定义链接'); return false; }
-            if (!/^https:\/\/pages-fast\.m\.taobao\.com\//i.test(url)) { if (showAlert) alert('只支持淘宝 pages-fast.m.taobao.com 链接'); return false; }
-            if (url.includes("'") || url.includes('"')) { if (showAlert) alert('链接不能含单/双引号'); return false; }
-
-            const key = 'self_' + Math.random().toString(36).slice(2, 10);
-            const btn = document.getElementById('saveCustomLinkBtn');
-            if (btn) { btn.disabled = true; btn.textContent = '保存中…'; }
-            let ok = false;
-            try {
-                // 改用 GET 发送：WebView 内 POST JSON 会触发 CORS 预检，部分环境下预检失败导致 Failed to fetch；
-                // GET 为简单请求，不经过预检，兼容性与解析代理保持一致。
-                const saveUrl = 'https://huafei-redirect-pages.pages.dev/api/huafei-save?url=' + encodeURIComponent(url) + '&key=' + encodeURIComponent(key);
-                const res = await fetch(saveUrl, { method: 'GET' });
-                let data = {};
-                try { data = await res.json(); } catch (e) {}
-                if (!res.ok || !data.success) throw new Error(data.message || ('保存失败(' + res.status + ')'));
-                _customSelfKey = key;
-                try { localStorage.setItem('ronghe_custom_self_key', key); } catch (e) {}
-                if (showAlert) alert(data.propagated ? '保存成功' : '请稍后扫码');
-                ok = true;
-            } catch (e) {
-                if (showAlert) alert('失败：' + e.message);
-            } finally {
-                if (btn) { btn.disabled = false; btn.textContent = '保存'; }
-            }
-            return ok;
-        }
-
-        // 自定义链接生成：解析 productLink 的 ID → 替换自定义链接中的 ID → 复用 generateQRCodes（自定义 key，中转域名包装）
-        async function generateCustomQR() {
-            const customLink = (document.getElementById('customLink').value || '').trim();
-            const productLink = (document.getElementById('productLink').value || '').trim();
-            const resultArea = document.getElementById('resultArea');
-
-            if (!customLink) {
-                alert('请先输入自定义链接');
-                return;
-            }
-            if (!productLink) {
-                alert('请先在“淘口令 / 分享文本”输入商品ID或淘口令');
-                return;
-            }
-
-            const productId = await resolveProductId(productLink);
-            if (!productId) {
-                resultArea.innerHTML = '<p style="color: var(--error-text);">解析失败：无法获取商品ID</p>';
-                return;
-            }
-
-            const replacedUrl = replaceIdInUrl(customLink, productId);
-
-            // 生成与保存解耦：与其他按钮保持一致——直接复用“保存”时拿到的 key，
-            // 本地拼 /r/<key>?pid= 交给 generateQRCodes（结果区显示“正在解析…”），不触发保存、按钮不显示“生成中”。
-            if (!_customSelfKey) {
-                alert('请先点击“保存”自定义链接，再生成二维码');
-                return;
-            }
-            // 复用主流程：自定义 key 不计入次数、二维码经中转域名包装（无百分号）
-            await generateQRCodes(1, replacedUrl, '自定义链接', _customSelfKey);
-        }
-
         // 仅解析：点击"解析"按钮 → 解析淘口令/分享文本 → 滚动到结果区展示商品ID（不生成二维码、不计次数）
         async function parseOnly() {
             const productLink = document.getElementById('productLink').value.trim();
@@ -4535,7 +4424,32 @@ async function resolveProductId(productLink) {
                         redirectOrigin = 'https://huafei-redirect-pages.pages.dev';
                         pathPrefix = '/h/';
                     }
-                    fullContent = redirectOrigin + pathPrefix + encodeURIComponent(btnKey) + '?pid=' + encodeURIComponent(productId);
+                    // pid 绑定签名：向服务端换取 ts/sig，任何人改 pid 都会验签失败，堵死蹭推广参数
+                    let signedQuery = null;
+                    if (pathPrefix === '/r/') {
+                        try {
+                            const signCtl = new AbortController();
+                            const signTimer = setTimeout(function() { signCtl.abort(); }, 5000);
+                            try {
+                                const signResp = await fetch('https://huafei-redirect-pages.pages.dev/api/sign?key=' + encodeURIComponent(btnKey) + '&pid=' + encodeURIComponent(productId), { cache: 'no-store', signal: signCtl.signal });
+                                const sd = await signResp.json();
+                                if (sd && sd.success && sd.ts && sd.sig) {
+                                    signedQuery = '?pid=' + encodeURIComponent(productId) + '&ts=' + encodeURIComponent(sd.ts) + '&sig=' + encodeURIComponent(sd.sig);
+                                }
+                            } finally {
+                                clearTimeout(signTimer);
+                            }
+                        } catch (e) { signedQuery = null; }
+                    }
+                    if (signedQuery) {
+                        fullContent = redirectOrigin + pathPrefix + encodeURIComponent(btnKey) + signedQuery;
+                    } else if (pathPrefix === '/h/') {
+                        // self_ 老中转（功能已删，仅保留兼容）：/h/ 不验签
+                        fullContent = redirectOrigin + pathPrefix + encodeURIComponent(btnKey) + '?pid=' + encodeURIComponent(productId);
+                    } else {
+                        // 签名服务不可用：降级为直出真实链接，保证二维码仍可用（不依赖中转验签）
+                        fullContent = directUrl;
+                    }
                 } else {
                     // 兜底：直接编码真实淘宝链接（未配置中转服务时）
                     fullContent = directUrl;
