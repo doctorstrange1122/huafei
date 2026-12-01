@@ -43,13 +43,13 @@ function safeEqual(a, b) {
 }
 
 // 验签：校验 key/pid/ts 绑定关系 + 时间戳有效期
-// maxAgeMs 默认 30 天（宽松，主要防改 pid；二维码可保存一段时间再用）
+// maxAgeMs 默认 1 天（二维码有效期 24 小时，过期需重新生成）
 export async function verifySig(env, key, pid, ts, sig, maxAgeMs) {
     if (!pid || !ts || !sig) return false;
     const tsNum = Number(ts);
     if (!Number.isFinite(tsNum)) return false;
     const age = Date.now() - tsNum;
-    const maxAge = maxAgeMs || 30 * 24 * 3600 * 1000;
+    const maxAge = maxAgeMs || 1 * 24 * 3600 * 1000;
     if (age < -60 * 1000 || age > maxAge) return false; // 允许 1 分钟时钟偏差
     const expect = await makeSig(env, key, pid, String(tsNum));
     return safeEqual(expect, String(sig).toLowerCase());
