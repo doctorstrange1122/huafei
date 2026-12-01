@@ -2,7 +2,7 @@ import { getButtonMap, buildTransitHtml } from '../_lib.js';
 import { verifySig } from '../_sign.js';
 
 export async function onRequestGet(context) {
-  const { request, params } = context;
+  const { request, params, env } = context;
   const key = params.key;
   const url = new URL(request.url);
   const pid = url.searchParams.get('pid');
