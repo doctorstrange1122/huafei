@@ -4157,13 +4157,63 @@ async function resolveProductId(productLink) {
             return p(d.getHours()) + ':' + p(d.getMinutes()) + ' 更新';
         }
 
-        // 从线报文案里提取作者标注的「实付价」（💰 前后的数字），比接口的券后价更接近最终到手价。
-        // 兼容两种写法：💰25（数字在后，多数）/ 仅87💰（数字在前）。取第一个匹配。
+        // 从线报文案里提取作者标注的「到手价」。
+        // 作者文案的写法很杂：💰25 / 25💰 / 到手25 / 到手25元 / 付13.8返2🧧=💰11.8 等。
+        // 原则：优先取明确标注的「到手价」，其次取商品名后紧跟的 💰 价；
+        //       排除单价（X/斤、X/件、X/盒）和凑单子项的价格（接口价反而更可信）。
         function extractLinePrice(it) {
             var t = (it && (it.text || it.raw)) || '';
-            var m = t.match(/[💰💲🤑]\s*(\d+(?:\.\d+)?)/);   // 图标在前：💰25
-            if (!m) m = t.match(/(\d+(?:\.\d+)?)\s*[💰💲🤑]/); // 图标在后：87💰
-            return m ? m[1] : '';
+            // 去掉淘口令占位和换行，避免干扰
+            t = t.replace(/\[淘口令请转链\]/g, ' ').replace(/[\r\n]+/g, ' ');
+            var m;
+
+            // 1) 明确「到手价」：到手💰X / 到手=X元 / 到手X元 / 到手X💰 / 到手=X💰
+            m = t.match(/到手\s*[=]?\s*[💰💲🤑]?\s*(\d+(?:\.\d+)?)\s*(?:元|💰|💲|🤑)?/);
+            if (m && Number(m[1]) > 0) return m[1];
+
+            // 2) 算式结果：付X-返Y🧧=💰Z / 付X送Y卡=Z元 —— 取等号后的最终价
+            m = t.match(/[=＝]\s*[💰💲🤑]?\s*(\d+(?:\.\d+)?)\s*(?:元)?/);
+            if (m && Number(m[1]) > 0) return m[1];
+
+            // 3) 💰 紧跟数字（图标在前）：💰25 —— 排除单价「💰1.7/斤」「💰11.3元/支」
+            //    先完整取出数字（含小数），再判断其后是否跟单价单位（元/斤、/件 等）。
+            var unitRe = /^\s*(?:元)?\s*[\/／]\s*(?:斤|件|盒|条|包|袋|支|桶|瓶|个)/;
+            var re = /[💰💲🤑]\s*(\d+(?:\.\d+)?)/g;
+            var found = null, mm, tail, before;
+            while ((mm = re.exec(t)) !== null) {
+                before = t.slice(0, mm.index);
+                if (/\d\s*$/.test(before)) continue;        // 💰前紧跟数字→后置图标（如 135.9💰2J级），不当作"图标在前"
+                tail = t.slice(mm.index + mm[0].length);
+                if (!unitRe.test(tail)) found = mm[1];      // 非单价才计入
+            }
+            if (found && Number(found) > 0) return found;
+
+            // 4) 数字紧跟💰（图标在后）：87💰 / 2.9💰 —— 排除「0~2💰」这类区间/规格价
+            m = t.match(/(?:^|[^\d.])(\d+(?:\.\d+)?)\s*[💰💲🤑]/);
+            if (m && Number(m[1]) > 0) return m[1];
+
+            // 5) 「X元」写法：到手13.5元 / 11元 —— 排除单价「X元/斤」和门槛「满90元」
+            var reYuan = /(\d+(?:\.\d+)?)\s*元(?![/\／](?:斤|件|盒|条|包|袋|支|桶|瓶|个)|减)/g;
+            var fy = null;
+            while ((mm = reYuan.exec(t)) !== null) { fy = mm[1]; }
+            if (fy && Number(fy) > 0) return fy;
+
+            return '';
+        }
+
+        // 决定线报最终显示的价格：文案到手价优先；接口价仅作兜底且过滤负数（原价−券额可能为负）。
+        // 凑单子项（"加购一起拍"）用接口价更可信；其余一律优先信作者文案。
+        function displayLinePrice(it) {
+            var textPrice = extractLinePrice(it);
+            var t = (it && (it.text || it.raw)) || '';
+            var isSubItem = /凑[単单]商品|加购一起拍/.test(t.slice(0, 30));
+            // 多规格商品（如"108.9💰J级 135.9💰2J级"多个档位）：文案价只代表某一档，回退接口价更稳妥
+            var priceTags = (t.match(/[💰💲🤑]/g) || []).length;
+            var multiSpec = priceTags >= 3 && /\d+\s*[💰]\s*\d|级|规格|起/.test(t);
+            if (textPrice && !isSubItem && !multiSpec) return textPrice;
+            var api = it && it.price != null ? String(it.price).trim() : '';
+            if (api && /^-?\d/.test(api) && Number(api) > 0) return api;   // 接口正数兜底
+            return textPrice || '';                                        // 接口负价 → 退回文案价，再无则空
         }
 
         // 线报每条的发布时间：接口给的是 "YYYY-MM-DD HH:MM:SS"
@@ -4319,7 +4369,7 @@ async function resolveProductId(productLink) {
                     '<div class="li-main">' +
                         '<div class="line-text">' + escapeHtml(it.text || '') + '</div>' +
                         '<div class="line-meta">' +
-                            ((extractLinePrice(it) || it.price) ? '<span class="line-price">¥' + escapeHtml(extractLinePrice(it) || it.price) + '</span>' : '') +
+                            (displayLinePrice(it) ? '<span class="line-price">¥' + escapeHtml(displayLinePrice(it)) + '</span>' : '') +
                             (it.tpwd ? '<span class="line-tpwd">' + escapeHtml(it.tpwd) + '</span>' : '') +
                             (it.sub ? '<span class="line-badge">凑单</span>' : '') +
                             (it.time ? '<span class="line-time">' + escapeHtml(formatLineTime(it.time)) + '</span>' : '') +
