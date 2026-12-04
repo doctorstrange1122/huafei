@@ -4497,8 +4497,9 @@ async function resolveProductId(productLink) {
                         // self_ 老中转（功能已删，仅保留兼容）：/h/ 不验签
                         fullContent = redirectOrigin + pathPrefix + encodeURIComponent(btnKey) + '?pid=' + encodeURIComponent(productId);
                     } else {
-                        // 签名服务不可用：降级为直出真实链接，保证二维码仍可用（不依赖中转验签）
-                        fullContent = directUrl;
+                        // 签名服务不可用：直接中止，绝不降级为明文链接（防蹭 pid，明文会暴露推广参数）
+                        resultArea.innerHTML = '<p class="loading-hint">⚠️ 签名服务暂时不可用，二维码未生成，请稍后重试</p>';
+                        return;
                     }
                 } else {
                     // 兜底：直接编码真实淘宝链接（未配置中转服务时）
