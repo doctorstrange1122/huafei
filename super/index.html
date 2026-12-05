@@ -4941,12 +4941,15 @@ async function resolveProductId(productLink) {
         if (typeof showToast === 'function') showToast('已触发同步');
     }
 
-    async function accountPullDown(force) {
+    async function accountPullDown(force, minAt) {
         if (!_accountSession || _pullInFlight) return false;
         _pullInFlight = true;
         try {
             const res = await accountApi('/data');
             if (res.status === 200 && res.data) {
+                // 广播已到但 KV 尚未追上（最终一致性）：版本戳落后就不应用，交给上层重试，避免拉到旧数据后误判"已同步"
+                const cloudAt = Number(res.data.updatedAt) || 0;
+                if (minAt && cloudAt < minAt) return false;
                 const common = Array.isArray(res.data.commonIds) ? res.data.commonIds : [];
                 const self = Array.isArray(res.data.selfButtons) ? res.data.selfButtons : [];
                 const fp = JSON.stringify([common, self]);
@@ -5009,9 +5012,26 @@ async function resolveProductId(productLink) {
                     _probeIdle = changed ? 0 : _probeIdle + 1;
                 } catch (e) {}
             }
-            // WS 已连接时轮询仅作兜底（60s）；断开/不可用时恢复 5s~15s 主动探测
-            scheduleProbe(_rtActive ? 60000 : (_probeIdle > 12 ? 15000 : 5000));
+            // WS 已连接时轮询仅作兜底（15s，缩短可覆盖广播漏投/KV 延迟）；断开/不可用时恢复 5s~15s 主动探测
+            scheduleProbe(_rtActive ? 15000 : (_probeIdle > 12 ? 15000 : 5000));
         }, delay || 5000);
+    }
+
+    // 广播到达后「追数据」：广播走 Durable Object 强一致、瞬间到达，但 /data 读的 KV 是最终一致，
+    // 边缘节点可能还没同步到刚写入的版本。带指数退避重试，直到云端版本戳 >= 广播 at 才应用，
+    // 否则可能读到旧数据、误判无变化，然后要等 60s 轮询才补上——这就是同步"很慢"的根因。
+    async function probeUntilFresh(at) {
+        if (!_accountSession || !at) { accountProbe(); return; }
+        var delays = [0, 300, 800, 1600, 3000];   // 覆盖 KV 边缘传播窗口（通常 <1s）
+        for (var i = 0; i < delays.length; i++) {
+            if (delays[i]) await new Promise(function (r) { setTimeout(r, delays[i]); });
+            if (_accountApplyingRemote || _pullInFlight) { await new Promise(function (r) { setTimeout(r, 300); }); }
+            // 强制拉取 + 带最低版本戳：KV 未追上会返回 false，继续重试
+            const ok = await accountPullDown(true, at);
+            if (ok) return;   // 已应用到不早于广播的数据版本
+        }
+        // 兜底：重试用尽仍未拿到，走一次常规探测（乐观处理，不无限重试）
+        accountProbe();
     }
 
     /* ============ 实时推送（WebSocket） ============
@@ -5044,8 +5064,8 @@ async function resolveProductId(productLink) {
                 if (!m || m.type !== 'changed') return;
                 // 自己刚上传引发的广播：版本戳一致则跳过，避免重复拉取/重绘
                 if (m.at && m.at === _lastSelfUpdatedAt) return;
-                if (_pushInFlight) { setTimeout(function () { accountProbe(); }, 500); return; }
-                accountProbe();
+                if (_pushInFlight) { setTimeout(function () { probeUntilFresh(m.at); }, 500); return; }
+                probeUntilFresh(m.at);
             } catch (e) {}
         };
         _rtWs.onclose = function () {
