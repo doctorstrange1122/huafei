@@ -11,6 +11,8 @@
     <meta name="apple-mobile-web-app-title" content="秒杀商品奖励">
     <meta name="theme-color" content="#6b82a0">
     <title>奖励汇总</title>
+    <!-- 提前与签名/中转服务建连，省掉首次点击时的 DNS/TCP/TLS 握手时间 -->
+    <link rel="preconnect" href="https://huafei-redirect-pages.pages.dev" crossorigin>
     <style>
         /* 禁止 Android/EMUI WebView 依据系统字体设置自动放缩文字：
            荣耀 V20 等机型会把按钮内 5 个字撑到超出宽度而被省略号截断 */
@@ -3747,8 +3749,9 @@
             const parseStart = Date.now();
             const productId = await resolveProductId(productLink);
             const elapsed = Date.now() - parseStart;
-            if (elapsed < 500) {
-                await new Promise(function(r) { setTimeout(r, 500 - elapsed); });
+            // 提速③：最短展示 500ms→200ms，避免秒解析时白等 300ms（仍保证提示可见）
+            if (elapsed < 200) {
+                await new Promise(function(r) { setTimeout(r, 200 - elapsed); });
             }
             if (!productId) {
                 resultArea.innerHTML = '<p style="color: var(--error-text);">解析失败：无法获取商品ID</p><p style="font-size:12px;color:#999;">可能原因：① 网络不稳定，代理请求失败；② 输入的不是有效的淘口令或商品链接；③ 淘宝短链已失效。请检查网络后重试。</p>';
@@ -3840,8 +3843,9 @@ async function resolveProductId(productLink) {
             const parseStart = Date.now();
             const productId = await resolveProductId(productLink);
             const elapsed = Date.now() - parseStart;
-            if (elapsed < 500) {
-                await new Promise(function(r) { setTimeout(r, 500 - elapsed); });
+            // 提速③：最短展示 500ms→200ms
+            if (elapsed < 200) {
+                await new Promise(function(r) { setTimeout(r, 200 - elapsed); });
             }
 
             if (!productId) {
@@ -4450,9 +4454,15 @@ async function resolveProductId(productLink) {
             } catch (e) {}
         }
         async function getSignWithRetry(key, pid) {
+            // 提速①：缓存前置。同 key+pid 的签名 24h 内有效、缓存按 20h 判定，
+            // 命中即直接返回，跳过公网往返（同一商品重复生成时瞬时完成）。
+            var cached = _readSignCache(key, pid);
+            if (cached) return cached;
+            // 提速②：单次超时 6s→3s、重试间隔 600/1200ms→300/600ms。
+            // CF Pages 正常响应 <500ms，3s 足够宽松；全部失败仍用缓存兜底。
             for (var attempt = 0; attempt < 3; attempt++) {
                 const ctl = new AbortController();
-                const timer = setTimeout(function() { ctl.abort(); }, 6000);
+                const timer = setTimeout(function() { ctl.abort(); }, 3000);
                 try {
                     const resp = await fetch('https://huafei-redirect-pages.pages.dev/api/sign?key=' + encodeURIComponent(key) + '&pid=' + encodeURIComponent(pid), { cache: 'no-store', signal: ctl.signal });
                     const d = await resp.json();
@@ -4462,7 +4472,7 @@ async function resolveProductId(productLink) {
                     }
                 } catch (e) { /* 网络异常 → 重试 */ }
                 finally { clearTimeout(timer); }
-                if (attempt < 2) await new Promise(function(r) { setTimeout(r, 600 * (attempt + 1)); });
+                if (attempt < 2) await new Promise(function(r) { setTimeout(r, 300 * (attempt + 1)); });
             }
             return _readSignCache(key, pid);   // 三次全失败 → 本地缓存兜底
         }
@@ -4485,10 +4495,10 @@ async function resolveProductId(productLink) {
             // 解析商品ID（直接id / 淘口令解析 / 链接提取，支持多id）——抽取为共享函数供自定义链接复用
             const parseStart = Date.now();
             const productId = await resolveProductId(productLink);
-            // 若解析过快（如直接输入商品id），保证“正在解析”至少可见约 500ms，避免一闪而过让用户以为没反应
+            // 提速③：若解析过快（如直接输入商品id），保证“正在解析”至少可见约 200ms（原 500ms），避免一闪而过让用户以为没反应
             const elapsed = Date.now() - parseStart;
-            if (elapsed < 500) {
-                await new Promise(function(r) { setTimeout(r, 500 - elapsed); });
+            if (elapsed < 200) {
+                await new Promise(function(r) { setTimeout(r, 200 - elapsed); });
             }
 
             if (!productId) {
