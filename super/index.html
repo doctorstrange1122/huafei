@@ -4744,7 +4744,12 @@ async function resolveProductId(productLink) {
     function accountLoadSession() {
         try {
             const raw = localStorage.getItem(ACCOUNT_SESSION_KEY);
-            if (raw) { const s = JSON.parse(raw); if (s && s.token) return s; }
+            if (raw) {
+                const s = JSON.parse(raw);
+                if (s && s.token) return s;
+                // 不再做本地过期判断：token 由服务端签发且长期有效，
+                // 本地若按 expiresAt 主动失效，会把存量的老会话误踢掉。
+            }
         } catch (e) {}
         return null;
     }
@@ -4769,7 +4774,35 @@ async function resolveProductId(productLink) {
         });
         let data = null;
         try { data = await resp.json(); } catch (e) {}
+        // 登录接口本身的 401 是密码错误，不能当作会话过期处理（否则登录失败会误清除会话）
+        const isAuthCall = /^\/(login|register)$/.test(path);
+        if (resp.status === 401 && !isAuthCall && _accountSession) {
+            handleSessionExpired();
+        }
         return { status: resp.status, data: data };
+    }
+
+    // token 长期有效，不再有"30 天到期"。此兜底只处理服务端主动拒绝的场景
+    // （如 token 被撤销、账号被删）：界面显示"已登录"却全部 401 时，明确提示重新登录，
+    // 避免出现"看着登录着、改了按钮却没同步"的静默故障。
+    var _sessionExpiringHandled = false;
+    function handleSessionExpired() {
+        if (_sessionExpiringHandled) return;
+        _sessionExpiringHandled = true;
+        accountClearSession();
+        _accountSession = null;
+        if (_probeTimer) { clearTimeout(_probeTimer); _probeTimer = null; }
+        closeRealtime();
+        accountRenderBtn();
+        try {
+            if (typeof showToast === 'function') showToast('登录状态已失效，请重新登录以继续同步', 6000);
+        } catch (e) {}
+        // 弹登录框让用户马上能重新登录（用户正在改按钮时尤其重要）
+        setTimeout(function () {
+            openAccountModal('login');
+            var le = document.getElementById('loginErr');
+            if (le) le.textContent = '登录状态已失效，请重新登录以继续同步自设按钮';
+        }, 300);
     }
 
     function accountRenderBtn() {
@@ -4871,7 +4904,7 @@ async function resolveProductId(productLink) {
         try {
             const res = await accountApi('/login', { method: 'POST', body: JSON.stringify({ username: user, password: pwd }) });
             if (res.status === 200 && res.data && res.data.token) {
-                await accountLoginInternal(user, pwd, res.data.nickname, res.data.token);
+                await accountLoginInternal(user, pwd, res.data.nickname, res.data.token, res.data.expiresAt);
             } else {
                 errEl.textContent = (res.data && res.data.error) || '登录失败';
             }
@@ -4882,7 +4915,7 @@ async function resolveProductId(productLink) {
         }
     }
 
-    async function accountLoginInternal(username, password, nickname, token) {
+    async function accountLoginInternal(username, password, nickname, token, expiresAt) {
         if (!token) {
             const res = await accountApi('/login', { method: 'POST', body: JSON.stringify({ username: username, password: password }) });
             if (res.status !== 200 || !res.data || !res.data.token) {
@@ -4891,8 +4924,10 @@ async function resolveProductId(productLink) {
             }
             token = res.data.token;
             nickname = res.data.nickname || nickname;
+            expiresAt = res.data.expiresAt;
         }
-        _accountSession = { username: username, nickname: nickname || username, token: token };
+        _sessionExpiringHandled = false;   // 新会话：重置过期处理标志
+        _accountSession = { username: username, nickname: nickname || username, token: token, expiresAt: Number(expiresAt) || 0 };
         accountSaveSession(_accountSession);
         accountRenderBtn();
         closeAccountModal();
@@ -5087,8 +5122,15 @@ async function resolveProductId(productLink) {
         };
         _rtWs.onerror = function () { /* 交由 onclose 统一重连 */ };
     }
-    function scheduleRealtimeRetry() {
+    async function scheduleRealtimeRetry() {
         if (!_accountSession) return;
+        // WS 握手失败可能是 token 被服务端拒绝（auth failed）。重连前先用轻量 /meta 探活：
+        // 若 401，accountApi 会触发登录失效处理并清空 session，这里就不再安排重连，
+        // 避免"界面显示已登录、WS 却在后台无限退避重试、同步永远不工作"的静默故障。
+        try {
+            const probe = await accountApi('/meta');
+            if (!_accountSession || probe.status === 401) return;
+        } catch (e) {}
         if (_rtRetryTimer) clearTimeout(_rtRetryTimer);
         var delay = Math.min(30000, 1000 * Math.pow(2, Math.min(_rtRetry, 5)));
         _rtRetry++;
