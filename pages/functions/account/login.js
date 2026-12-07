@@ -47,7 +47,9 @@ export async function onRequest(context) {
   const nickname = rec.nickname || username;
   const token =
     crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '');
-  const expiresAt = Date.now() + 30 * 86400 * 1000;
+  // token 长期有效：不再设置 30 天到期。expiresAt 仅作兼容字段，给到 2099 年，
+  // 保证同一账号的所有设备登录后始终能推送/拉取最新版自设按钮。
+  const expiresAt = new Date('2099-12-31T23:59:59Z').getTime();
   await kv.put('tok:' + token, JSON.stringify({ username, nickname, expiresAt }));
   return json({ token, expiresAt, nickname, username });
 }
