@@ -19,7 +19,7 @@ async function verifyToken(request, kv) {
   if (!m) return null;
   const token = m[1].trim();
   const rec = await kv.get('tok:' + token, { type: 'json' });
-  if (!rec || rec.expiresAt < Date.now()) return null;
+  if (!rec) return null;   // 不再校验 expiresAt：token 长期有效，同一账号始终同步最新版
   return rec.username;
 }
 
