@@ -4483,6 +4483,31 @@ async function resolveProductId(productLink) {
             return _readSignCache(key, pid);   // 三次全失败 → 本地缓存兜底
         }
 
+        // 合并请求：一次往返完成「解析 pid + 服务端签名存证」，返回 pid。
+        // 二维码只带 pid（不含 ts/sig），签名留在服务端 KV，扫码时由中转服务读取验签。
+        async function resolveAndSign(btnKey, productLink) {
+            // 解析结果本地缓存命中时，仍需走一次合并接口以确保服务端存证存在；
+            // 但可用缓存给服务端做 pid 提示，减少重复解析成本（服务端会复用近期签名）。
+            for (var attempt = 0; attempt < 3; attempt++) {
+                const ctl = new AbortController();
+                const timer = setTimeout(function() { ctl.abort(); }, 12000);
+                try {
+                    const resp = await fetch('https://huafei-redirect-pages.pages.dev/api/resolve-sign?url=' + encodeURIComponent(productLink) + '&key=' + encodeURIComponent(btnKey), { cache: 'no-store', signal: ctl.signal });
+                    const d = await resp.json();
+                    if (d && d.ok && d.pid) {
+                        return { ok: true, pid: String(d.pid) };
+                    }
+                    // 明确解析失败（pid not found / timeout）：不重试解析无意义，直接失败
+                    if (d && d.ok === false && /not found|timeout|Missing/i.test(d.error || '')) {
+                        return { ok: false, error: d.error || '解析失败' };
+                    }
+                } catch (e) { /* 网络异常 → 重试 */ }
+                finally { clearTimeout(timer); }
+                if (attempt < 2) await new Promise(function(r) { setTimeout(r, 500 * (attempt + 1)); });
+            }
+            return { ok: false, error: '签名服务暂不可用' };
+        }
+
         async function generateQRCodes(quantity, baseUrl, autoLabel, btnKey, skipCount, plain) {
             // 获取用户输入的淘口令/分享文本和自定义文字
             const productLink = document.getElementById('productLink').value.trim();
@@ -4498,9 +4523,23 @@ async function resolveProductId(productLink) {
             scrollResultIntoView();
             resultArea.innerHTML = '<p class="loading-hint"><span class="spinner"></span>正在解析淘口令并生成，请稍候...</p>';
 
-            // 解析商品ID（直接id / 淘口令解析 / 链接提取，支持多id）——抽取为共享函数供自定义链接复用
+            // 是否走「需签名」的中转模式：入口区/秒杀区/百补区等 /r/ 按钮。
+            // self_ 老中转(/h/)、plain、无 btnKey 都不需要签名，沿用原解析。
+            const needSign = !!(btnKey && btnKey.indexOf('self_') !== 0 && !plain);
             const parseStart = Date.now();
-            const productId = await resolveProductId(productLink);
+            let productId;
+            if (needSign) {
+                // 合并请求：一次往返完成「解析 pid + 服务端签名存证」，二维码只带 pid
+                const rs = await resolveAndSign(btnKey, productLink);
+                if (!rs.ok) {
+                    resultArea.innerHTML = '<p style="color: var(--error-text);">生成失败：' + escapeHtml(rs.error || '无法获取商品ID') + '</p><p style="font-size:12px;color:#999;">可能原因：① 网络不稳定；② 输入的不是有效的淘口令或商品链接；③ 签名服务暂不可用。请检查网络后重试。</p>';
+                    return;
+                }
+                productId = rs.pid;
+            } else {
+                // 无需签名的场景：直接 id / 淘口令解析 / 链接提取
+                productId = await resolveProductId(productLink);
+            }
             // 提速③：若解析过快（如直接输入商品id），保证“正在解析”至少可见约 200ms（原 500ms），避免一闪而过让用户以为没反应
             const elapsed = Date.now() - parseStart;
             if (elapsed < 200) {
@@ -4532,23 +4571,15 @@ async function resolveProductId(productLink) {
                         redirectOrigin = 'https://huafei-redirect-pages.pages.dev';
                         pathPrefix = '/h/';
                     }
-                    // pid 绑定签名：向服务端换取 ts/sig，任何人改 pid 都会验签失败，堵死蹭推广参数
-                    // 高可用：自动重试 3 次；全部失败时用本地缓存兜底（签名 24h 内有效，缓存按 ts 判 20h 内可用）
-                    let signedQuery = null;
+                    // pid 绑定签名已由 resolveAndSign 在服务端存证；二维码只带 pid，
+                    // 不含 ts/sig（签名留后端，扫码时中转服务读 KV 验签，防改 pid 不变）
                     if (pathPrefix === '/r/') {
-                        const sd = await getSignWithRetry(btnKey, productId);
-                        if (sd) {
-                            signedQuery = '?pid=' + encodeURIComponent(productId) + '&ts=' + encodeURIComponent(sd.ts) + '&sig=' + encodeURIComponent(sd.sig);
-                        }
-                    }
-                    if (signedQuery) {
-                        fullContent = redirectOrigin + pathPrefix + encodeURIComponent(btnKey) + signedQuery;
+                        fullContent = redirectOrigin + pathPrefix + encodeURIComponent(btnKey) + '?pid=' + encodeURIComponent(productId);
                     } else if (pathPrefix === '/h/') {
                         // self_ 老中转（功能已删，仅保留兼容）：/h/ 不验签
                         fullContent = redirectOrigin + pathPrefix + encodeURIComponent(btnKey) + '?pid=' + encodeURIComponent(productId);
                     } else {
-                        // 签名服务不可用且本地无有效缓存：直接中止，绝不降级为明文链接（防蹭 pid，明文会暴露推广参数）
-                        resultArea.innerHTML = '<p class="loading-hint">⚠️ 签名服务多次重试仍不可用，二维码未生成，请检查网络后重试</p>';
+                        resultArea.innerHTML = '<p class="loading-hint">⚠️ 生成失败，二维码未生成，请检查网络后重试</p>';
                         return;
                     }
                 } else {
