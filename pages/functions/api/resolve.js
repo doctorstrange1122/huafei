@@ -226,7 +226,7 @@ function raceIds(tasks) {
   });
 }
 
-async function resolve(input, env) {
+export async function resolve(input, env) {
   // 0. 纯数字 id 直接返回（零网络，毫秒）
   //    仅当输入“整体就是一个/多个 id”时才走此路径：允许 id=/itemIds=/topIds= 前缀，
   //    逗号/分号/顿号/空白/各类括号分隔，以及 ¥￥₳₴ 等货币符号。
