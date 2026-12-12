@@ -34,12 +34,27 @@ export async function onRequestGet(context) {
     );
   }
 
-  // pid 绑定验签：签名缺失或校验失败一律拒绝，堵死"改 pid 蹭推广参数"
+  // pid 绑定验签：堵死"改 pid 蹭推广参数"。
+  // 新模式：二维码只带 pid，签名由 /api/resolve-sign 存服务端 KV（sig:<key>:<pid>），这里读 KV 验签。
+  // 兼容旧模式：存量二维码 URL 仍带 ts/sig，继续用 URL 里的签名验签，避免已发出的码突然失效。
   if (env.SIGN_ENFORCE !== '0') {
-    const sigOk = await verifySig(env, key, pid, ts, sig);
+    let vTs = ts, vSig = sig;
+    if (!vTs || !vSig) {
+      // 新二维码：从服务端 KV 读取存证（先刷新读，规避 KV 最终一致导致的短暂读不到）
+      try {
+        let rec = await env.KEY_STORE.get('sig:' + key + ':' + pid, { type: 'json' });
+        if (!rec) {
+          // KV 可能还没同步到当前边缘节点，稍等再读一次
+          await new Promise(r => setTimeout(r, 150));
+          rec = await env.KEY_STORE.get('sig:' + key + ':' + pid, { type: 'json', cacheTtl: 0 });
+        }
+        if (rec && rec.ts && rec.sig) { vTs = rec.ts; vSig = rec.sig; }
+      } catch (e) { /* KV 不可用 → 下方按验签失败处理 */ }
+    }
+    const sigOk = (vTs && vSig) ? await verifySig(env, key, pid, vTs, vSig) : false;
     if (!sigOk) {
       return new Response(
-        '<!doctype html><meta charset="utf-8"><body style="font-family:-apple-system,BlinkMacSystemFont,\'PingFang SC\',sans-serif;text-align:center;padding:56px 16px;color:#c53030;background:#fff"><h3>链接校验失败</h3><p>该二维码已被修改或已过期，请在软件内重新生成</p></body>',
+        '<!doctype html><meta charset="utf-8"><body style="font-family:-apple-system,BlinkMacSystemFont,\'PingFang SC\',sans-serif;text-align:center;padding:56px 16px;color:#c53030;background:#fff"><h3>链接校验失败</h3><p>该二维码已被修改、尚未生效或已过期，请在软件内重新生成后再扫</p></body>',
         { status: 403, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
       );
     }
