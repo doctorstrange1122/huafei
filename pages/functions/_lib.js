@@ -1,5 +1,5 @@
 // 共享逻辑：从在线文档自动解析按钮链接 + 构造中转页
-const DOC_URL = 'https://raw.githubusercontent.com/doctorstrange1122/huafei/main/super/index.html';
+const DOC_URL = 'https://huafei-redirect-pages.pages.dev/super/index.html';
 const CACHE_TTL = 300; // 秒，5 分钟内复用缓存
 let cacheMap = null;
 let cacheTime = 0;
