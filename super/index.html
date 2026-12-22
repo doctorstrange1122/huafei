@@ -4471,6 +4471,13 @@ async function resolveProductId(productLink) {
                 localStorage.setItem(SIGN_CACHE_KEY, JSON.stringify(raw));
             } catch (e) {}
         }
+        // ==== 签名服务临时开关 ====
+        // false = 暂时关闭：生成二维码不再请求签名服务（解析走本地通道，秒出），
+        //         扫码中转端 /r/ 同步不验签（后端 r/[key].js 里同名开关一起关）。
+        // true  = 恢复签名：回到「合并请求签名 + 扫码验签」原流程。
+        // 只改这一个值再发布即可，签名相关代码全部保留、未删除。
+        var SIGN_SERVICE_ENABLED = false;
+
         async function getSignWithRetry(key, pid) {
             // 提速①：缓存前置。同 key+pid 的签名 24h 内有效、缓存按 20h 判定，
             // 命中即直接返回，跳过公网往返（同一商品重复生成时瞬时完成）。
@@ -4537,7 +4544,8 @@ async function resolveProductId(productLink) {
 
             // 是否走「需签名」的中转模式：入口区/秒杀区/百补区等 /r/ 按钮。
             // self_ 老中转(/h/)、plain、无 btnKey 都不需要签名，沿用原解析。
-            const needSign = !!(btnKey && btnKey.indexOf('self_') !== 0 && !plain);
+            // 签名服务临时关闭时（SIGN_SERVICE_ENABLED=false）一律走无签名解析通道。
+            const needSign = SIGN_SERVICE_ENABLED && !!(btnKey && btnKey.indexOf('self_') !== 0 && !plain);
             const parseStart = Date.now();
             let productId;
             if (needSign) {
