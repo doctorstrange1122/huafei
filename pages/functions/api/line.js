@@ -135,16 +135,23 @@ async function store(env, items, added) {
   const valid = (items || []).filter(x => x && (x.tpwd || x.url));
   items = valid;
   const ts = Date.now();
-  await KV.put(K_LATEST, JSON.stringify(items));
-  await KV.put(K_META, JSON.stringify({ updatedAt: ts, count: items.length, added: added || 0 }));
+  // KV 每日写入有配额（免费版 1000 次/天，北京时间早 8 点重置）。
+  // 写入失败不再抛异常（此前配额打满会导致整个接口 1101/500），返回 false 让调用方优雅降级。
+  try {
+    await KV.put(K_LATEST, JSON.stringify(items));
+    await KV.put(K_META, JSON.stringify({ updatedAt: ts, count: items.length, added: added || 0 }));
 
-  // 按天归档（只存当天新收的，供历史查询）
-  const d = new Date(ts + 8 * 3600 * 1000); // 东八区
-  const day = `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}`;
-  const prev = (await KV.get(K_DAY + day, 'json')) || [];
-  const have = new Set(prev.map(x => x.id));
-  const merged = [...items.filter(x => !have.has(x.id)), ...prev].slice(0, 400);
-  await KV.put(K_DAY + day, JSON.stringify(merged));
+    // 按天归档（只存当天新收的，供历史查询）
+    const d = new Date(ts + 8 * 3600 * 1000); // 东八区
+    const day = `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}`;
+    const prev = (await KV.get(K_DAY + day, 'json')) || [];
+    const have = new Set(prev.map(x => x.id));
+    const merged = [...items.filter(x => !have.has(x.id)), ...prev].slice(0, 400);
+    await KV.put(K_DAY + day, JSON.stringify(merged));
+    return true;
+  } catch (e) {
+    return false;
+  }
 }
 
 // 纯数字ID校验（淘宝商品ID一般是 9~14 位）
@@ -339,8 +346,10 @@ export async function onRequest(context) {
         const merged = Array.from(mapped.values())
           .sort((a, b) => String(b.time).localeCompare(String(a.time)))
           .slice(0, MAX_ITEMS);
-        await store(env, merged, fresh.length);
-        return json({ ok: true, source: 'live', updatedAt: Date.now(), count: merged.length, items: merged });
+        const okStore = await store(env, merged, fresh.length);
+        return json(okStore
+          ? { ok: true, source: 'live', updatedAt: Date.now(), count: merged.length, items: merged }
+          : { ok: true, source: 'cache', updatedAt: meta.updatedAt, count: cached.length, items: cached, warn: 'KV写入受限（当日配额）' });
       } catch (e) {
         return json({ ok: true, source: 'cache', updatedAt: meta.updatedAt, count: cached.length, items: cached, warn: '拉取失败，展示缓存' });
       }
@@ -369,6 +378,7 @@ export async function onRequest(context) {
     }
     const mapped = new Map(cached.map(x => [x.id, x]));
     let added = 0;
+    let oldUpdated = 0;
 
     for (const p of pages) {
       let batch = [];
@@ -380,7 +390,12 @@ export async function onRequest(context) {
       const convMap = new Map(conv.map(x => [x.id, x]));
       batch.forEach(x => {
         const old = mapped.get(x.id);
-        if (convMap.has(x.id)) { mapped.set(x.id, convMap.get(x.id)); if (!old) added++; }
+        const nv = convMap.get(x.id);
+        if (nv) {
+          mapped.set(x.id, nv);
+          if (!old) added++;
+          else if (nv.converted && !old.converted) oldUpdated++;   // 旧条目这次转链成功，也算真实变化
+        }
         else if (old) { /* 保留旧的转链结果 */ }
         else { mapped.set(x.id, x); added++; }
       });
@@ -407,20 +422,32 @@ export async function onRequest(context) {
       .sort((a, b) => String(b.time).localeCompare(String(a.time)))
       .slice(0, mode === 'seed' ? 240 : MAX_ITEMS);
 
-    await store(env, merged, added);
+    // KV 写配额节省：没有真实变化（无新增/无转链修复/无旧条目更新）时不落盘。
+    // 此前空闲设备每 10 分钟的静默刷新即使 0 新增也强制写 3 次 KV，
+    // 多设备挂机一天就把免费版 1000 次/天配额烧光，线报从此不再更新。
+    let stored = false;
+    let skipped = false;
+    if (mode !== 'seed' && !added && !retried && !oldUpdated) {
+      skipped = true;   // 数据没变，无需写入
+    } else {
+      stored = await store(env, merged, added);
+    }
 
     // 定时任务顺带补齐数字ID，用户点二维码时就能秒出（3 条一批，避免打满出站连接）
-    if (mode === 'cron') {
+    if (mode === 'cron' && stored) {
       const need = merged.filter(x => !x.numId && x.id).slice(0, 6);
       let any = false;
       for (let i = 0; i < need.length; i += 3) {
         const chunk = need.slice(i, i + 3);
-        const got = await Promise.all(chunk.map(x => resolveNumId(x.id, ctx, env, 8000).then(n => { if (n) x.numId = n; return !!n; })));
+        const got = await Promise.all(chunk.map(x => resolveNumId(x.id, ctx, env, 8000).then(n => { if (n) x.numId = n; return !!n; }).catch(() => false)));
         if (got.some(Boolean)) any = true;
       }
       if (any) await store(env, merged, 0);
     }
 
+    if (skipped || !stored) {
+      return json({ ok: true, source: 'cache', updatedAt: meta.updatedAt, count: merged.length, added, retried, items: merged, warn: skipped ? '数据无变化，未写入' : 'KV写入受限（当日配额），恢复后自动更新' });
+    }
     return json({ ok: true, source: 'live', updatedAt: Date.now(), count: merged.length, added, retried, items: merged });
   }
 
