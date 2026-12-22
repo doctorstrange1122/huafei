@@ -1,6 +1,12 @@
 import { getButtonMap, buildTransitHtml } from '../_lib.js';
 import { verifySig } from '../_sign.js';
 
+// ==== 签名服务临时开关（与前端 super/index.html 的 SIGN_SERVICE_ENABLED 保持同步）====
+// false = 暂时关闭：扫码不读 KV 验签，/r/ 直接按 pid 跳转（存量码也不受影响）。
+// true  = 恢复签名验签。
+// 只改这一个值再发布即可，验签代码全部保留、未删除。
+const SIGN_SERVICE_ENABLED = false;
+
 export async function onRequestGet(context) {
   const { request, params, env } = context;
   const key = params.key;
@@ -37,7 +43,7 @@ export async function onRequestGet(context) {
   // pid 绑定验签：堵死"改 pid 蹭推广参数"。
   // 新模式：二维码只带 pid，签名由 /api/resolve-sign 存服务端 KV（sig:<key>:<pid>），这里读 KV 验签。
   // 兼容旧模式：存量二维码 URL 仍带 ts/sig，继续用 URL 里的签名验签，避免已发出的码突然失效。
-  if (env.SIGN_ENFORCE !== '0') {
+  if (SIGN_SERVICE_ENABLED && env.SIGN_ENFORCE !== '0') {
     let vTs = ts, vSig = sig;
     if (!vTs || !vSig) {
       // 新二维码：从服务端 KV 读取存证（先刷新读，规避 KV 最终一致导致的短暂读不到）
