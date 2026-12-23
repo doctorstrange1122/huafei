@@ -45,15 +45,26 @@ export async function onRequest(context) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, 12000);
   try {
-    let r = await fetch(fetchUrl, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: ctrl.signal });
+    let dbg = '';
+    let r;
+    try {
+      r = await fetch(fetchUrl, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: ctrl.signal });
+    } catch (e1) {
+      dbg = 'resize fetch threw: ' + String(e1 && e1.message || e1);
+      r = null;
+    }
     if (url.searchParams.get('debug') === '1') {
       let snip = '';
-      try { const t = await r.clone().text(); snip = t.slice(0, 150); } catch (_) {}
-      return new Response('DEBUG status=' + r.status + ' url=' + fetchUrl + ' body=' + snip, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+      try { if (r) { const t = await r.clone().text(); snip = 'status=' + r.status + ' body=' + t.slice(0, 150); } } catch (_) {}
+      return new Response('DEBUG url=' + fetchUrl + ' | ' + (dbg || snip), { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
     }
-    if (!r.ok && w) {
+    if ((!r || !r.ok) && w) {
       // 图源不支持缩图参数 → 退回原图
-      r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: ctrl.signal });
+      try {
+        r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: ctrl.signal });
+      } catch (e2) {
+        return new Response('fetch error', { status: 502, headers: { 'Cache-Control': 'no-store' } });
+      }
     }
     if (!r.ok) {
       return new Response('upstream ' + r.status, { status: 502, headers: { 'Cache-Control': 'no-store' } });
