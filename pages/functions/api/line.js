@@ -445,6 +445,17 @@ export async function onRequest(context) {
       if (any) await store(env, merged, 0);
     }
 
+    if (stored && context.waitUntil) {
+      // 预热最新缩略图的边缘缓存（后台执行，不阻塞响应、不写 KV）：
+      // 让用户打开线报页时首屏缩略图大多直接命中 CF 缓存（冷图首载要 5~10 秒，命中后 <1 秒）。
+      try {
+        const warm = merged.filter(x => x && x.pic).slice(0, 20).map(x =>
+          fetch('https://huafei-redirect-pages.pages.dev/api/img?u=' + encodeURIComponent(x.pic) + '&w=200').catch(() => null)
+        );
+        context.waitUntil(Promise.all(warm));
+      } catch (_) {}
+    }
+
     if (skipped || !stored) {
       return json({ ok: true, source: 'cache', updatedAt: meta.updatedAt, count: merged.length, added, retried, items: merged, warn: skipped ? '数据无变化，未写入' : 'KV写入受限（当日配额），恢复后自动更新' });
     }
