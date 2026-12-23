@@ -4364,6 +4364,11 @@ async function resolveProductId(productLink) {
             sub.textContent = parts.join(' · ');
         }
 
+        // 线报图代理：走自有 CF 域名，绕开图源小厂 CDN 在部分网络下的加载失败
+        function liPicUrl(u) {
+            return 'https://huafei-redirect-pages.pages.dev/api/img?u=' + encodeURIComponent(String(u || ''));
+        }
+
         function renderLineList() {
             var body = document.getElementById('lineBody');
             if (!body) return;
@@ -4382,8 +4387,10 @@ async function resolveProductId(productLink) {
 
             body.innerHTML = list.map(function (o) {
                 var it = o.it, i = o.i;
+                // 图片走自有域名代理（/api/img）：图源 sr.ffquan.cn 是小厂 CDN，部分网络下经常加载失败；
+                // CF 边缘缓存 1 天，同图第二次直接命中缓存。失败自动回退原图，再失败才隐藏占位。
                 var pic = it.pic
-                    ? '<img class="li-pic li-pic-zoom" src="' + escapeHtml(it.pic) + '" data-pic="' + escapeHtml(it.pic) + '" alt="线报配图" loading="lazy" onerror="this.style.visibility=\'hidden\'">'
+                    ? '<img class="li-pic li-pic-zoom" src="' + escapeHtml(liPicUrl(it.pic)) + '" data-pic="' + escapeHtml(liPicUrl(it.pic)) + '" data-orig="' + escapeHtml(it.pic) + '" alt="线报配图" loading="lazy" referrerpolicy="no-referrer" onerror="if(this.dataset.orig){this.src=this.dataset.orig;this.dataset.orig=\'\';}else{this.style.visibility=\'hidden\'}">'
                     : '<div class="li-pic"></div>';
                 return '<div class="line-item" data-i="' + i + '">' +
                     pic +
