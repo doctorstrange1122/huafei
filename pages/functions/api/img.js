@@ -33,12 +33,14 @@ export async function onRequest(context) {
     if (hit) return hit;
   } catch (_) { /* 缓存不可用则直接回源 */ }
 
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, 20000);
   const dbg = url.searchParams.get('debug') === '1';
   const log = [];
 
-  const tryFetch = async (target, label) => {
+  // 每级独立超时（图源参数试探 4s / wsrv 缩图 14s / 原图 8s），
+  // 避免单级卡死把整条回退链拖垮（此前全局 20s 超时导致冷图偶发整体失败）。
+  const tryFetch = async (target, label, ms) => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, ms || 10000);
     try {
       const r = await fetch(target, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: ctrl.signal });
       log.push(label + '=' + r.status);
@@ -48,6 +50,8 @@ export async function onRequest(context) {
     } catch (e) {
       log.push(label + '=ERR(' + String(e && e.message || e).slice(0, 60) + ')');
       return null;
+    } finally {
+      clearTimeout(timer);
     }
   };
 
@@ -56,16 +60,16 @@ export async function onRequest(context) {
     let r = null;
     if (w) {
       const qiniu = u + (u.indexOf('?') === -1 ? '?' : '&') + 'imageMogr2/thumbnail/' + w + 'x/quality/75';
-      r = await tryFetch(qiniu, 'qiniu');
+      r = await tryFetch(qiniu, 'qiniu', 4000);
     }
-    // ② wsrv.nl 公共缩图服务
+    // ② wsrv.nl 公共缩图服务（冷图首次拉取可能较慢，给足时间）
     if (!r && w) {
       const wsrv = 'https://wsrv.nl/?url=' + encodeURIComponent(u) + '&w=' + w + '&q=75&output=jpg';
-      r = await tryFetch(wsrv, 'wsrv');
+      r = await tryFetch(wsrv, 'wsrv', 14000);
     }
     // ③ 原图直出
     if (!r) {
-      r = await tryFetch(u, 'origin');
+      r = await tryFetch(u, 'origin', 8000);
     }
     if (!r) {
       return new Response('all sources failed: ' + log.join(' '), { status: 502, headers: { 'Cache-Control': 'no-store' } });
@@ -87,7 +91,5 @@ export async function onRequest(context) {
     return resp;
   } catch (e) {
     return new Response('fetch error: ' + String(e && e.message || e), { status: 502, headers: { 'Cache-Control': 'no-store' } });
-  } finally {
-    clearTimeout(timer);
   }
 }
