@@ -919,6 +919,22 @@
             -webkit-tap-highlight-color: transparent;
         }
         .qr-lightbox.show-save .lb-save-btn { display: block; }
+        /* 线报大图加载中：旧图淡出 + 转圈提示，避免点了没反应的错觉 */
+        .qr-lightbox.lb-loading img { opacity: 0; }
+        .qr-lightbox.lb-loading::after {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 34px;
+            height: 34px;
+            margin: -17px 0 0 -17px;
+            border: 3px solid rgba(255,255,255,0.25);
+            border-top-color: #fff;
+            border-radius: 50%;
+            animation: lb-spin 0.8s linear infinite;
+        }
+        @keyframes lb-spin { to { transform: rotate(360deg); } }
         .qr-lightbox .lb-save-btn:disabled { opacity: .6; }
         #resultArea img { display: inline-block; }
         .result-card { text-align: center; padding: 14px; }
@@ -3556,22 +3572,41 @@
             // 点击图片本身或保存按钮不关闭，点击遮罩空白处才关闭
             if (e && e.target && (e.target.id === 'qrLightboxImg' || e.target.id === 'lbSaveBtn')) return;
             const lb = document.getElementById('qrLightbox');
-            if (lb) lb.classList.remove('open');
+            if (lb) { lb.classList.remove('open'); lb.classList.remove('lb-loading'); }
         }
 
         // 当前放大预览的图片地址（仅线报配图有值，用于保存到图库）
         var _previewPicSrc = '';
+        var _previewPicOrig = '';
 
         // 点击放大线报配图（复用同一遮罩，仅改图片地址与说明文字）
-        function openPicPreview(src) {
+        // 预览用 800px 中图（≈40KB，比原图 70KB 且比缩略图清晰）；
+        // 加载中显示转圈，失败自动降级：800px → 200px 缩略图（已缓存必出）→ 原图直连。
+        function openPicPreview(src, orig) {
             const lb = document.getElementById('qrLightbox');
             const img = document.getElementById('qrLightboxImg');
             if (!lb || !img || !src) return;
             _previewPicSrc = src;
+            _previewPicOrig = orig || '';
             img.alt = '线报配图';
-            img.src = src;
             lb.classList.add('show-save'); // 线报配图显示「保存到图库」
             lb.classList.add('open');
+            lb.classList.add('lb-loading');
+            img.dataset.step = '0';
+            img.onload = function () { lb.classList.remove('lb-loading'); };
+            img.onerror = function () {
+                var step = img.dataset.step || '0';
+                if (step === '0' && _previewPicOrig) {
+                    img.dataset.step = '1';
+                    img.src = liPicUrl(_previewPicOrig, 200);   // 缩略图多半已缓存，秒出
+                } else if (step === '1' && _previewPicOrig) {
+                    img.dataset.step = '2';
+                    img.src = _previewPicOrig;                   // 原图直连兜底
+                } else {
+                    lb.classList.remove('lb-loading');
+                }
+            };
+            img.src = src;
         }
 
         // 把跨域图片 URL 转成 base64（fetch→blob→FileReader），供原生保存到图库
@@ -4392,7 +4427,7 @@ async function resolveProductId(productLink) {
                 // 缩略图只要 200px 小图（≈4KB），点开放大用原图；CF 边缘缓存 1 天。
                 // 失败自动回退原图直连，再失败才隐藏占位。
                 var pic = it.pic
-                    ? '<img class="li-pic li-pic-zoom" src="' + escapeHtml(liPicUrl(it.pic, 200)) + '" data-pic="' + escapeHtml(liPicUrl(it.pic)) + '" data-orig="' + escapeHtml(it.pic) + '" alt="线报配图" loading="lazy" referrerpolicy="no-referrer" onerror="if(this.dataset.orig){this.src=this.dataset.orig;this.dataset.orig=\'\';}else{this.style.visibility=\'hidden\'}">'
+                    ? '<img class="li-pic li-pic-zoom" src="' + escapeHtml(liPicUrl(it.pic, 200)) + '" data-pic="' + escapeHtml(liPicUrl(it.pic, 800)) + '" data-orig="' + escapeHtml(it.pic) + '" alt="线报配图" loading="lazy" referrerpolicy="no-referrer" onerror="if(this.dataset.orig){this.src=this.dataset.orig;this.dataset.orig=\'\';}else{this.style.visibility=\'hidden\'}">'
                     : '<div class="li-pic"></div>';
                 return '<div class="line-item" data-i="' + i + '">' +
                     pic +
@@ -4425,7 +4460,7 @@ async function resolveProductId(productLink) {
                 el.addEventListener('click', function (e) {
                     if (e.target.closest('button')) return;
                     var zp = e.target.closest('.li-pic-zoom');
-                    if (zp) { openPicPreview(zp.getAttribute('data-pic') || zp.src); return; } // 点缩略图只放大
+                    if (zp) { openPicPreview(zp.getAttribute('data-pic') || zp.src, zp.getAttribute('data-orig') || ''); return; } // 点缩略图只放大
                     el.classList.toggle('expanded');
                 });
             });
