@@ -19,28 +19,42 @@ export async function onRequest(context) {
     return new Response('domain not allowed', { status: 403 });
   }
 
+  // w=缩略图宽度：回源时让图源缩小（图源为七牛 CDN，支持 imageMogr2）。
+  // 缩略图场景 200px ≈ 4KB，比 1280px 原图（≈70KB）小 16 倍，首屏加载明显提速。
+  const wRaw = parseInt(url.searchParams.get('w') || '0', 10) || 0;
+  const w = wRaw ? Math.min(1200, Math.max(40, wRaw)) : 0;
+  const fetchUrl = w
+    ? u + (u.indexOf('?') === -1 ? '?' : '&') + 'imageMogr2/thumbnail/' + w + 'x/quality/75'
+    : u;
+
   const cache = caches.default;
-  const ckey = new Request(u, { method: 'GET' });
+  const ckey = new Request(fetchUrl, { method: 'GET' });
   try {
     const hit = await cache.match(ckey);
     if (hit) return hit;
   } catch (_) { /* 缓存不可用则直接回源 */ }
 
+  const mkResp = (buf, type) => new Response(buf, {
+    headers: {
+      'Content-Type': type,
+      'Cache-Control': 'public, max-age=86400',
+      'Access-Control-Allow-Origin': '*',
+    },
+  });
+
   const ctrl = new AbortController();
   const timer = setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, 12000);
   try {
-    const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: ctrl.signal });
+    let r = await fetch(fetchUrl, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: ctrl.signal });
+    if (!r.ok && w) {
+      // 图源不支持缩图参数 → 退回原图
+      r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: ctrl.signal });
+    }
     if (!r.ok) {
       return new Response('upstream ' + r.status, { status: 502, headers: { 'Cache-Control': 'no-store' } });
     }
     const buf = await r.arrayBuffer();
-    const resp = new Response(buf, {
-      headers: {
-        'Content-Type': r.headers.get('Content-Type') || 'image/jpeg',
-        'Cache-Control': 'public, max-age=86400',
-        'Access-Control-Allow-Origin': '*',
-      },
-    });
+    const resp = mkResp(buf, r.headers.get('Content-Type') || 'image/jpeg');
     try { context.waitUntil(cache.put(ckey, resp.clone())); } catch (_) {}
     return resp;
   } catch (e) {
