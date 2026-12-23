@@ -46,6 +46,11 @@ export async function onRequest(context) {
   const timer = setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, 12000);
   try {
     let r = await fetch(fetchUrl, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: ctrl.signal });
+    if (url.searchParams.get('debug') === '1') {
+      let snip = '';
+      try { const t = await r.clone().text(); snip = t.slice(0, 150); } catch (_) {}
+      return new Response('DEBUG status=' + r.status + ' url=' + fetchUrl + ' body=' + snip, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    }
     if (!r.ok && w) {
       // 图源不支持缩图参数 → 退回原图
       r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: ctrl.signal });
