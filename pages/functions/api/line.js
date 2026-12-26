@@ -449,14 +449,10 @@ export async function onRequest(context) {
       // 预热最新缩略图的边缘缓存（后台执行，不阻塞响应、不写 KV）：
       // 让用户打开线报页时首屏缩略图大多直接命中 CF 缓存（冷图首载要 5~10 秒，命中后 <1 秒）。
       try {
-        const warm = [];
-        merged.filter(x => x && x.pic).slice(0, 20).forEach(x => warm.push(
-          fetch('https://huafei-redirect-pages.pages.dev/api/img?u=' + encodeURIComponent(x.pic) + '&w=200').catch(() => null)
-        ));
-        // 原图也预热（点开大图直接命中缓存；图源对 CF 直连原图是通的，无缩图参数不触发 403 试探）
-        merged.filter(x => x && x.pic).slice(0, 12).forEach(x => warm.push(
+        // 缩略图与预览同用原图代理地址，预热原图缓存即可（20 条，覆盖首屏与常见下滑范围）
+        const warm = merged.filter(x => x && x.pic).slice(0, 20).map(x =>
           fetch('https://huafei-redirect-pages.pages.dev/api/img?u=' + encodeURIComponent(x.pic)).catch(() => null)
-        ));
+        );
         context.waitUntil(Promise.all(warm));
       } catch (_) {}
     }
