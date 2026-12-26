@@ -3576,23 +3576,14 @@
         var _previewPicSrc = '';
 
         // 点击放大线报配图（复用同一遮罩，仅改图片地址与说明文字）
-        // 秒出逻辑：先显示缩略图（与列表同一地址，浏览器缓存直接命中，必秒出），
-        // 后台并行加载原图，加载完成后无感替换成高清版；保存到图库始终用原图。
-        function openPicPreview(src, thumbSrc) {
+        // 缩略图与预览使用同一地址（原图代理）：列表加载过的图必在浏览器缓存，点开秒出且清晰
+        function openPicPreview(src) {
             const lb = document.getElementById('qrLightbox');
             const img = document.getElementById('qrLightboxImg');
             if (!lb || !img || !src) return;
             _previewPicSrc = src;
             img.alt = '线报配图';
-            img.src = thumbSrc || src;   // 缩略图已缓存 → 立即显示
-            if (thumbSrc && thumbSrc !== src) {
-                var hi = new Image();
-                hi.onload = function () {
-                    // 仅当弹窗还开着、且没被切换到其他图时才替换
-                    if (lb.classList.contains('open') && _previewPicSrc === src) img.src = src;
-                };
-                hi.src = src;            // 后台拉原图（代理+边缘缓存，采集时已预热）
-            }
+            img.src = src;
             lb.classList.add('show-save'); // 线报配图显示「保存到图库」
             lb.classList.add('open');
         }
@@ -4415,7 +4406,7 @@ async function resolveProductId(productLink) {
                 // 缩略图只要 200px 小图（≈4KB），点开放大用原图；CF 边缘缓存 1 天。
                 // 失败自动回退原图直连，再失败才隐藏占位。
                 var pic = it.pic
-                    ? '<img class="li-pic li-pic-zoom" src="' + escapeHtml(liPicUrl(it.pic, 200)) + '" data-pic="' + escapeHtml(liPicUrl(it.pic)) + '" data-orig="' + escapeHtml(it.pic) + '" alt="线报配图" loading="lazy" referrerpolicy="no-referrer" onerror="if(this.dataset.orig){this.src=this.dataset.orig;this.dataset.orig=\'\';}else{this.style.visibility=\'hidden\'}">'
+                    ? '<img class="li-pic li-pic-zoom" src="' + escapeHtml(liPicUrl(it.pic)) + '" data-pic="' + escapeHtml(liPicUrl(it.pic)) + '" data-orig="' + escapeHtml(it.pic) + '" alt="线报配图" loading="lazy" referrerpolicy="no-referrer" onerror="if(this.dataset.orig){this.src=this.dataset.orig;this.dataset.orig=\'\';}else{this.style.visibility=\'hidden\'}">'
                     : '<div class="li-pic"></div>';
                 return '<div class="line-item" data-i="' + i + '">' +
                     pic +
@@ -4448,7 +4439,7 @@ async function resolveProductId(productLink) {
                 el.addEventListener('click', function (e) {
                     if (e.target.closest('button')) return;
                     var zp = e.target.closest('.li-pic-zoom');
-                    if (zp) { openPicPreview(zp.getAttribute('data-pic') || zp.src, zp.src); return; } // 点缩略图只放大
+                    if (zp) { openPicPreview(zp.getAttribute('data-pic') || zp.src); return; } // 点缩略图只放大
                     el.classList.toggle('expanded');
                 });
             });
