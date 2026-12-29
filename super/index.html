@@ -4810,6 +4810,7 @@ async function resolveProductId(productLink) {
     // —— 实时推送（WebSocket，参考 task-record-tool 的 Durable Objects 方案）——
     var _rtWs = null, _rtActive = false, _rtRetry = 0;
     var _rtRetryTimer = null, _rtPingTimer = null;
+    var _lastPongAt = 0;          // 最近一次收到服务端 pong 的时间（死连接看门狗）
     var _lastSelfUpdatedAt = 0;   // 自己最近一次成功上传的版本戳，用于忽略自触发广播
     try {
         var _sm = JSON.parse(localStorage.getItem(ACCOUNT_SYNC_META_KEY) || '{}');
@@ -5137,8 +5138,8 @@ async function resolveProductId(productLink) {
                     _probeIdle = changed ? 0 : _probeIdle + 1;
                 } catch (e) {}
             }
-            // WS 已连接时轮询仅作兜底（15s，缩短可覆盖广播漏投/KV 延迟）；断开/不可用时恢复 5s~15s 主动探测
-            scheduleProbe(_rtActive ? 15000 : (_probeIdle > 12 ? 15000 : 5000));
+            // WS 已连接时轮询仅作兜底（10s，覆盖广播漏投/死连接窗口）；断开/不可用时恢复 5s~15s 主动探测
+            scheduleProbe(_rtActive ? 10000 : (_probeIdle > 12 ? 15000 : 5000));
         }, delay || 5000);
     }
 
@@ -5177,15 +5178,30 @@ async function resolveProductId(productLink) {
         _rtWs.onopen = function () {
             _rtRetry = 0;
             _rtActive = true;
+            _lastPongAt = Date.now();
             if (_rtPingTimer) clearInterval(_rtPingTimer);
             _rtPingTimer = setInterval(function () {
-                try { if (_rtWs && _rtWs.readyState === 1) _rtWs.send('{"type":"ping"}'); } catch (e) {}
+                try {
+                    if (_rtWs && _rtWs.readyState === 1) _rtWs.send('{"type":"ping"}');
+                } catch (e) {}
+                // 死连接看门狗：手机切网/休眠杀连接时，浏览器常常不触发 onclose，
+                // 连接"看着活着"实际已死 —— 广播收不到，又因 _rtActive=true 把轮询
+                // 拉长到 15s，表现就是"另一台设备添加了，这边要等 10 秒左右"。
+                // 服务端对每条 ping 都会回 pong：超过一个周期（>30s）没收到，
+                // 判定连接已死，强制断开重连，并对齐一次数据。
+                if (Date.now() - _lastPongAt > 30000) {
+                    _rtRetry = 0;
+                    closeRealtime();
+                    connectRealtime();
+                    accountProbe();
+                }
             }, 25000);
             accountProbe();          // 建连期间可能错过推送，先对齐一次
         };
         _rtWs.onmessage = function (ev) {
             try {
                 var m = JSON.parse(ev.data || '{}');
+                if (m.type === 'pong') { _lastPongAt = Date.now(); return; }
                 if (!m || m.type !== 'changed') return;
                 // 自己刚上传引发的广播：版本戳一致则跳过，避免重复拉取/重绘
                 if (m.at && m.at === _lastSelfUpdatedAt) return;
