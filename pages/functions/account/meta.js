@@ -31,6 +31,20 @@ export async function onRequest(context) {
   if (!kv) return json({ error: '服务未配置存储' }, 500);
   const username = await verifyToken(request, kv);
   if (!username) return json({ error: '未登录或登录已过期' }, 401);
-  const data = (await kv.get('data:' + username, { type: 'json' })) || {};
+  const data = await loadAccountData(env, kv, username);
   return json({ updatedAt: Number(data.updatedAt) || 0 });
+}
+
+/** 与 data.js 同逻辑：D1 优先，失败回退 KV 镜像（15s 轮询只取版本戳，走 D1 同样轻量） */
+async function loadAccountData(env, kv, username) {
+  if (env.ACCOUNT_DB) {
+    try {
+      const row = await env.ACCOUNT_DB
+        .prepare('SELECT payload FROM account_data WHERE username = ?1')
+        .bind(username)
+        .first();
+      if (row && row.payload) return JSON.parse(row.payload);
+    } catch (e) { /* 落回 KV */ }
+  }
+  return (await kv.get('data:' + username, { type: 'json' })) || {};
 }
