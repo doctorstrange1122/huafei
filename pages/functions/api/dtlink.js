@@ -139,41 +139,44 @@ export async function onRequest(context) {
       cpsFullTpwd: d.cpsFullTpwd || '',
     };
 
-    // 附加商品详情（券后价 / 原价 / 券额 / 门槛 / 月销 / 店铺）——失败不影响转链结果
-    if (d.goodsId && sp.get('detail') !== '0') {
-      try {
+    // 附加商品详情（券后价 / 原价 / 券额 / 门槛 / 月销 / 店铺）——失败不影响转链结果。
+    // 详情接口与券查询接口【并行】执行：串行时最坏 8s+6s=14s（实测转链均耗 13s 的主因），
+    // 并行后总耗时 = max(8s, 6s)，转链整体可快近一倍。detail 结果优先，券接口只补缺口。
+    if (sp.get('detail') !== '0') {
+      const detailJob = (async () => {
+        if (!d.goodsId) return null;
         const dp = { appKey, version: 'v1.2.3', id: d.goodsId };
         const dsign = await signParams(dp, appSecret);
-        const dj = await fetchJson(`${API_DETAIL}?${new URLSearchParams({ ...dp, sign: dsign }).toString()}`, 8000);
-        const dd = (dj && dj.data) || null;
-        if (dj.code === 0 && dd) {
-          out.title = dd.title || '';
-          out.originalPrice = dd.originalPrice || '';
-          out.actualPrice = dd.actualPrice || '';
-          out.couponPrice = dd.couponPrice || '';
-          out.couponConditions = dd.couponConditions || '';
-          out.monthSales = dd.monthSales || '';
-          out.shopName = dd.shopName || '';
-          out.mainPic = dd.mainPic || '';
-          if (dd.commissionRate) out.commissionRate = dd.commissionRate;
-        }
-      } catch (_) {}
-    }
-
-    // 兜底：老商品ID 拿不到详情时，用券查询接口补齐券额/门槛/领券链接
-    if (!out.couponPrice && sp.get('detail') !== '0') {
-      try {
+        return fetchJson(`${API_DETAIL}?${new URLSearchParams({ ...dp, sign: dsign }).toString()}`, 8000);
+      })();
+      const couponJob = (async () => {
         const cp = { appKey, version: 'v1.0.0', content };
         const csign = await signParams(cp, appSecret);
-        const cj = await fetchJson(`${API_COUPON}?${new URLSearchParams({ ...cp, sign: csign }).toString()}`, 6000);
-        const cd = (cj && cj.data) || null;
-        if (cj.code === 0 && cd) {
-          if (Number(cd.couponAmount) > 0) out.couponPrice = cd.couponAmount;
-          if (cd.couponConditions) out.couponConditions = cd.couponConditions;
-          if (cd.couponLink && !out.couponLink) out.couponLink = cd.couponLink;
-          if (cd.couponReceiveNum) out.couponReceiveNum = cd.couponReceiveNum;
-        }
-      } catch (_) {}
+        return fetchJson(`${API_COUPON}?${new URLSearchParams({ ...cp, sign: csign }).toString()}`, 6000);
+      })();
+
+      const [dj, cj] = await Promise.allSettled([detailJob, couponJob]);
+
+      if (dj.status === 'fulfilled' && dj.value && dj.value.code === 0 && dj.value.data) {
+        const dd = dj.value.data;
+        out.title = dd.title || '';
+        out.originalPrice = dd.originalPrice || '';
+        out.actualPrice = dd.actualPrice || '';
+        out.couponPrice = dd.couponPrice || '';
+        out.couponConditions = dd.couponConditions || '';
+        out.monthSales = dd.monthSales || '';
+        out.shopName = dd.shopName || '';
+        out.mainPic = dd.mainPic || '';
+        if (dd.commissionRate) out.commissionRate = dd.commissionRate;
+      }
+      // 兜底：详情拿不到券额时（老商品等），用券查询结果补齐
+      if (cj.status === 'fulfilled' && cj.value && cj.value.code === 0 && cj.value.data) {
+        const cd = cj.value.data;
+        if (Number(cd.couponAmount) > 0 && !out.couponPrice) out.couponPrice = cd.couponAmount;
+        if (cd.couponConditions && !out.couponConditions) out.couponConditions = cd.couponConditions;
+        if (cd.couponLink && !out.couponLink) out.couponLink = cd.couponLink;
+        if (cd.couponReceiveNum) out.couponReceiveNum = cd.couponReceiveNum;
+      }
     }
 
     if (!out.shortUrl) {
