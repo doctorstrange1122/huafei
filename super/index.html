@@ -3923,9 +3923,30 @@ async function resolveProductId(productLink) {
             scrollResultIntoView();
             resultArea.innerHTML = '<p class="loading-hint"><span class="spinner"></span>正在查询优惠并转链，请稍候...</p>';
 
+            // 第一步：先把输入转成「商品ID」再转链。
+            // 实测大淘客 parse-content 对 e.tb.cn 短链/整段分享文本经常挂起（成功率仅 40%），
+            // 而对 item.htm?id= 形式的商品链接 100% 稳定。
+            // 明文ID（item.htm?id= / itemIds= / 纯数字）直接用；短链/口令走 /api/resolve 服务端解析
+            // （实测 1~2s）；解析失败时兜底仍传原文，保持旧行为不变。
+            let content = raw;
+            try {
+                let localId = '';
+                const m = raw.match(/[\?&]id=(\d{6,})/) || raw.match(/itemIds=(\d{6,})/) ||
+                          raw.match(/[\?&]itemId=(\d{6,})/) || raw.match(/[\?&]topIds=(\d{6,})/);
+                if (m) localId = m[1];
+                else if (/^\d{6,}$/.test(raw)) localId = raw;
+                if (localId) {
+                    content = localId;
+                } else {
+                    const rr = await fetch('https://huafei-redirect-pages.pages.dev/api/resolve?url=' + encodeURIComponent(raw), { cache: 'no-store' });
+                    const rd = await rr.json();
+                    if (rd && rd.ok && Array.isArray(rd.ids) && rd.ids.length) content = rd.ids[0];
+                }
+            } catch (e) { /* 解析失败：content 仍为原文，走旧路径兜底 */ }
+
             let d = null;
             try {
-                const resp = await fetch('https://huafei-redirect-pages.pages.dev/api/dtlink?content=' + encodeURIComponent(raw), { cache: 'no-store' });
+                const resp = await fetch('https://huafei-redirect-pages.pages.dev/api/dtlink?content=' + encodeURIComponent(content), { cache: 'no-store' });
                 d = await resp.json();
             } catch (e) {
                 resultArea.innerHTML = '<p style="color: var(--error-text);">查询失败：网络异常或接口超时，请稍后重试。</p>';
