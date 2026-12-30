@@ -97,7 +97,15 @@ export async function onRequest(context) {
   try {
     const sign = await signParams(params, appSecret);
     const qs = new URLSearchParams({ ...params, sign }).toString();
-    const r = await fetchJson(`${API}?${qs}`, 15000);
+    // 大淘客对解析不出结果的 content 偶发挂起（实测约 1/3 请求 15s 无响应）。
+    // 首次 8s 快速失败后自动重试一次，多数抖动在第二把就返回；
+    // 正常请求实测 0.5s 左右，8s 首试上限不影响正常体验。
+    let r;
+    try {
+      r = await fetchJson(`${API}?${qs}`, 8000);
+    } catch (e1) {
+      r = await fetchJson(`${API}?${qs}`, 10000);
+    }
     const d = (r && r.data) || null;
 
     if (r.code !== 0 || !d) {
@@ -106,6 +114,16 @@ export async function onRequest(context) {
         code: r.code,
         error: r.msg || '接口无数据',
         hint: (r.code === 0 ? '该 PID 未在大淘客完成淘宝授权，或商品不支持转链' : undefined),
+      });
+    }
+
+    // 大淘客对未收录/已下架商品返回 code=0 但 data 全空（goodsId/shortUrl 均空）。
+    // 单独给出明确文案，避免和"服务繁忙"混在一起让用户以为服务坏了。
+    if (!d.goodsId && !d.shortUrl && !d.itemId) {
+      return json({
+        ok: false,
+        error: '该商品暂无可用优惠',
+        hint: '商品未收录淘宝客或已下架（如瓜田秒杀/农场肥料类专用商品）。换个普通淘宝商品试试，或稍后再试。',
       });
     }
 
@@ -166,6 +184,7 @@ export async function onRequest(context) {
     if (sp.get('debug') === '1') out.raw = d;
     return json(out);
   } catch (e) {
-    return json({ ok: false, error: String((e && e.message) || e) }, 500);
+    // 重试后仍失败：给出友好文案，不把 "The operation was aborted" 这类原始错误透给前端
+    return json({ ok: false, error: '转链服务暂时繁忙，请稍后重试', detail: String((e && e.message) || e) }, 500);
   }
 }
