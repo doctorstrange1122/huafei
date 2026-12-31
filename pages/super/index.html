@@ -1551,7 +1551,7 @@
         // ===== 密钥申请：跳转到独立申请页 apply.html（避免弹窗层级问题）=====
         window.openKeyApply = function(type) {
             var isRenew = type === 'renew';
-            var url = 'apply?type=' + (isRenew ? 'renew' : 'new');
+            var url = 'apply.html?type=' + (isRenew ? 'renew' : 'new');
             if (isRenew) {
                 var expiredBox = document.getElementById('expiredKeyText');
                 var k = ((expiredBox && expiredBox.textContent) || '').trim() || localStorage.getItem(STORAGE_KEY) || '';
@@ -5514,13 +5514,61 @@ async function resolveProductId(productLink) {
         });
     }
 
+    // 账号接口双域名：新旧域名是同一套 Pages 项目/同一份数据，哪个线路快用哪个
+    var ACCOUNT_API_BASES = ['https://app.flshop.cn/account', 'https://huafei-redirect-pages.pages.dev/account'];
+    var _accountBase = null;   // 首次请求竞速后记住较快的域名，后续请求直接用它
+
+    function _accountReq(base, path, method, headers, body, signal) {
+        return fetch(base + path, { method: method, headers: headers, body: body, signal: signal });
+    }
+
     async function accountApi(path, opts) {
         opts = opts || {};
+        const method = opts.method || 'GET';
         const headers = { 'Content-Type': 'application/json' };
         if (_accountSession && _accountSession.token) headers['Authorization'] = 'Bearer ' + _accountSession.token;
-        const resp = await fetch(ACCOUNT_API_BASE + path, {
-            method: opts.method || 'GET', headers: headers, body: opts.body
-        });
+        // 幂等请求(GET)与登录可安全竞速；注册不竞速（避免重复创建）
+        const canRace = (method === 'GET' || path === '/login') && path !== '/register';
+        let resp = null;
+
+        if (canRace && !_accountBase) {
+            // 首次竞速：两个域名同时发，先用先到的，并记住较快的那个
+            const ctrls = [];
+            const tries = ACCOUNT_API_BASES.map(function (base) {
+                const c = new AbortController(); ctrls.push(c);
+                const timer = setTimeout(function () { try { c.abort(); } catch (e) {} }, 9000);
+                return _accountReq(base, path, method, headers, opts.body, c.signal).then(function (r) {
+                    clearTimeout(timer);
+                    return { base: base, resp: r };
+                });
+            });
+            try {
+                const win = await Promise.any(tries);
+                _accountBase = win.base;
+                resp = win.resp;
+            } catch (e) { /* 两个都失败，走下面兜底 */ }
+            ctrls.forEach(function (c) { try { c.abort(); } catch (e) {} });
+        }
+
+        if (!resp) {
+            const base = _accountBase || ACCOUNT_API_BASES[0];
+            const ctrl = new AbortController();
+            const timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 3500);
+            try {
+                resp = await _accountReq(base, path, method, headers, opts.body, ctrl.signal);
+            } catch (e) {
+                // 超时/网络失败：若允许，切换到另一个域名重试一次
+                const other = base === ACCOUNT_API_BASES[0] ? ACCOUNT_API_BASES[1] : ACCOUNT_API_BASES[0];
+                clearTimeout(timer);
+                if (canRace) {
+                    _accountBase = other;
+                    resp = await _accountReq(other, path, method, headers, opts.body);
+                } else {
+                    throw e;
+                }
+            } finally { clearTimeout(timer); }
+        }
+
         let data = null;
         try { data = await resp.json(); } catch (e) {}
         // 登录接口本身的 401 是密码错误，不能当作会话过期处理（否则登录失败会误清除会话）
@@ -5839,7 +5887,7 @@ async function resolveProductId(productLink) {
         if (_rtWs && (_rtWs.readyState === 0 || _rtWs.readyState === 1)) return;
         var url;
         try {
-            url = ACCOUNT_API_BASE.replace(/^http/, 'ws') + '/ws?token=' +
+            url = (_accountBase || ACCOUNT_API_BASE).replace(/^http/, 'ws') + '/ws?token=' +
                   encodeURIComponent(_accountSession.token);
         } catch (e) { return; }
         try { _rtWs = new WebSocket(url); }
