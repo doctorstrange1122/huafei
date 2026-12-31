@@ -4,9 +4,10 @@
 //   keys: 单个或多个密钥（数组）
 //   days: 从「现在」起算的有效天数；0 = 设为永久有效（清除到期时间）
 // 说明：续期从当前时刻起算（逾期也能救活），设备绑定不变，用户原设备点「我已续期，重新验证」即可恢复。
+import { keyGet, keyPut } from '../_store.js';
+
 export async function onRequestPost(context) {
     const { request, env } = context;
-    const KV = env.KEY_STORE;
     const ADMIN_PASSWORD = env.ADMIN_PASSWORD || 'admin123456';
 
     const corsHeaders = {
@@ -60,14 +61,14 @@ export async function onRequestPost(context) {
         const missing = [];
 
         for (const key of keys) {
-            const keyData = await KV.get(`key:${key}`, { type: 'json' });
+            const keyData = await keyGet(env, `key:${key}`);
             if (!keyData) {
                 missing.push(key);
                 continue;
             }
             keyData.expireAt = expireAt;
             keyData.durationDays = days; // 同步天数规则，便于后续再次续期/展示
-            await KV.put(`key:${key}`, JSON.stringify(keyData));
+            await keyPut(env, `key:${key}`, keyData);
             updated.push(key);
         }
 
