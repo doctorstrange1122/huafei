@@ -6041,13 +6041,28 @@ async function resolveProductId(productLink) {
         <button type="button" class="lb-save-btn" id="lbSaveBtn" onclick="savePreviewPic(event)">保存到图库</button>
     </div>
 
-    <!-- 页面秒开缓存：Service Worker 缓存首页 HTML，二次打开先用缓存秒开、后台更新 -->
+    <!-- 页面缓存已移除：每次打开直接走网络取最新页面；这里清理旧版 Service Worker 与缓存 -->
     <script>
-        if ('serviceWorker' in navigator) {
-            window.addEventListener('load', function() {
-                navigator.serviceWorker.register('sw.js', { scope: './' }).catch(function() {});
-            });
-        }
+        (function () {
+            try {
+                if ('serviceWorker' in navigator) {
+                    navigator.serviceWorker.getRegistrations().then(function (regs) {
+                        regs.forEach(function (r) {
+                            if (r.scope && r.scope.indexOf('/super/') !== -1) {
+                                r.unregister().catch(function () {});
+                            }
+                        });
+                    }).catch(function () {});
+                }
+                if (window.caches) {
+                    caches.keys().then(function (ks) {
+                        ks.forEach(function (k) {
+                            if (k.indexOf('hf-page') === 0) caches.delete(k);
+                        });
+                    }).catch(function () {});
+                }
+            } catch (e) {}
+        })();
     </script>
 </body>
 </html>
