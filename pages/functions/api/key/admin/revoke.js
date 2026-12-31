@@ -1,9 +1,10 @@
 // 管理员作废密钥 API
 // POST /api/key/admin/revoke
 // body: { key: "DT-XXXX-XXXX-XXXX", adminPassword: "xxx" }
+import { keyGet, keyPut } from '../_store.js';
+
 export async function onRequestPost(context) {
     const { request, env } = context;
-    const KV = env.KEY_STORE;
     const ADMIN_PASSWORD = env.ADMIN_PASSWORD || 'admin123456';
 
     const corsHeaders = {
@@ -32,7 +33,7 @@ export async function onRequestPost(context) {
             });
         }
 
-        const keyData = await KV.get(`key:${key}`, { type: 'json' });
+        const keyData = await keyGet(env, `key:${key}`);
         if (!keyData) {
             return new Response(JSON.stringify({ success: false, error: '密钥不存在' }), {
                 status: 404,
@@ -42,7 +43,7 @@ export async function onRequestPost(context) {
 
         keyData.revoked = true;
         keyData.revokedAt = Date.now();
-        await KV.put(`key:${key}`, JSON.stringify(keyData));
+        await keyPut(env, `key:${key}`, keyData);
 
         return new Response(JSON.stringify({
             success: true,
