@@ -2,10 +2,11 @@
 // POST /api/key/admin/set-note
 // body: { key: "DT-XXXX-...", note: "备注文字", adminPassword: "xxx" }
 //   note 为空字符串 = 清除备注
-// 说明：备注仅存在 KV 的 key:xxx.note 字段，不影响激活/有效期/设备绑定等逻辑。
+// 说明：备注仅存在密钥记录的 note 字段，不影响激活/有效期/设备绑定等逻辑。
+import { keyGet, keyPut } from '../_store.js';
+
 export async function onRequestPost(context) {
     const { request, env } = context;
-    const KV = env.KEY_STORE;
     const ADMIN_PASSWORD = env.ADMIN_PASSWORD || 'admin123456';
 
     const corsHeaders = {
@@ -39,7 +40,7 @@ export async function onRequestPost(context) {
         if (note.length > 200) note = note.slice(0, 200);
 
         const storageKey = `key:${key}`;
-        const keyData = await KV.get(storageKey, { type: 'json' });
+        const keyData = await keyGet(env, storageKey);
         if (!keyData) {
             return new Response(JSON.stringify({ success: false, error: '密钥不存在' }), {
                 status: 404,
@@ -54,7 +55,7 @@ export async function onRequestPost(context) {
             delete keyData.note;
             delete keyData.noteAt;
         }
-        await KV.put(storageKey, JSON.stringify(keyData));
+        await keyPut(env, storageKey, keyData);
 
         return new Response(JSON.stringify({
             success: true,
