@@ -6,6 +6,8 @@
 // 安全提醒：该字符串外泄即等于永久授权，仅用于测试。
 const TEST_KEY = 'DT-TEST-TEST-TEST';
 
+import { keyGet } from './_store.js';
+
 // 是否已过期：expireAt>0 且当前时间已超过即视为过期；无到期时间 = 永不过期（老密钥兼容）
 function isExpired(keyData, now) {
     return !!(keyData.expireAt && keyData.expireAt > 0 && now > keyData.expireAt);
@@ -13,7 +15,6 @@ function isExpired(keyData, now) {
 
 export async function onRequestPost(context) {
     const { request, env } = context;
-    const KV = env.KEY_STORE;
 
     const corsHeaders = {
         'Access-Control-Allow-Origin': '*',
@@ -44,7 +45,7 @@ export async function onRequestPost(context) {
             }), { headers: corsHeaders });
         }
 
-        const keyData = await KV.get(`key:${key}`, { type: 'json' });
+        const keyData = await keyGet(env, `key:${key}`);
 
         if (!keyData || keyData.revoked || !keyData.activated) {
             return new Response(JSON.stringify({ valid: false }), { headers: corsHeaders });
