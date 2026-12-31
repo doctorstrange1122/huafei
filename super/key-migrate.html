@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>授权迁移</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+</head>
+<body style="font-family:-apple-system,sans-serif;padding:24px;color:#333;font-size:15px;">
+<p>正在读取旧版本授权信息…</p>
+<script>
+(function () {
+  var NEW_ORIGIN = 'https://app.flshop.cn';
+  var NEW_PAGE = NEW_ORIGIN + '/super/';
+  var payload = { key: '', deviceId: '', expireAt: '' };
+  try {
+    payload.key = localStorage.getItem('app_activate_key') || '';
+    payload.deviceId = localStorage.getItem('app_device_id') || '';
+    payload.expireAt = localStorage.getItem('app_expire_at') || '';
+  } catch (e) {}
+
+  // 模式1：被新版本页面以隐藏 iframe 嵌入 → 校验父级来源后回传
+  if (window.parent !== window) {
+    var ok = false;
+    try {
+      if (location.ancestorOrigins && location.ancestorOrigins.length) {
+        ok = (location.ancestorOrigins[0] === NEW_ORIGIN);
+      } else {
+        ok = ((document.referrer || '').indexOf(NEW_ORIGIN + '/') === 0);
+      }
+    } catch (e) {}
+    if (ok) {
+      try {
+        window.parent.postMessage({ type: 'huafei-key-migrate', key: payload.key, deviceId: payload.deviceId, expireAt: payload.expireAt }, NEW_ORIGIN);
+      } catch (e) {}
+    }
+    return;
+  }
+
+  // 模式2：整页跳转兜底（第三方便携存储分区时 iframe 看不到旧数据）
+  if (/[?&]bridge=1\b/.test(location.search)) {
+    if (!payload.key) {
+      document.body.innerHTML = '<p>未找到旧版本的激活信息。</p><p><a href="' + NEW_PAGE + '">返回新版本</a></p>';
+      return;
+    }
+    location.replace(NEW_PAGE + '?migrate=1#m=' + encodeURIComponent(JSON.stringify(payload)));
+    return;
+  }
+
+  document.body.innerHTML = '<p>请在 App 内使用「恢复旧版授权」入口。</p>';
+})();
+</script>
+</body>
+</html>
