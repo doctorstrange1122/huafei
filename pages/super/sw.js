@@ -1,7 +1,7 @@
 // 页面秒开缓存：导航请求走「缓存兜底 + 后台更新」，网络 1.2 秒内返回则直接用最新
 const CACHE_NAME = 'hf-page-v1';
 const PAGE_KEY = '/super/';
-const NETWORK_TIMEOUT = 1200;
+const NETWORK_TIMEOUT = 700;
 
 self.addEventListener('install', () => { self.skipWaiting(); });
 
