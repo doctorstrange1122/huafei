@@ -53,12 +53,11 @@ export async function onRequestGet(context) {
 export async function onRequestPost(context) {
     const { request, env } = context;
     const KV = env.KEY_STORE;
-    if (!checkAdmin(env, (await request.json().catch(() => ({}))).adminPassword)) {
+    // body 只能读一次，先解析再鉴权
+    const body = await request.json().catch(() => ({}));
+    if (!checkAdmin(env, body.adminPassword)) {
         return json({ success: false, error: '密码错误' }, 401);
     }
-    const body = await request.json().catch(() => ({}));
-    const pwdOk = checkAdmin(env, body.adminPassword);
-    if (!pwdOk) return json({ success: false, error: '密码错误' }, 401);
     if (!KV) return json({ success: false, error: '服务未配置存储' }, 500);
 
     const id = String(body.id || '').trim().toUpperCase();
