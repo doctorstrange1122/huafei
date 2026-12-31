@@ -1,6 +1,5 @@
-// 页面秒开缓存：导航请求走「缓存兜底 + 后台更新」，网络 700ms 内返回则直接用最新
-const CACHE_NAME = 'hf-page-v2';
-const NETWORK_TIMEOUT = 700;
+// 页面秒开缓存：导航请求缓存优先（立即返回），后台静默拉新版更新缓存
+const CACHE_NAME = 'hf-page-v3';
 // 导航地址 → 实际缓存 key（统一无 .html、无查询串的干净地址）
 const PAGES = {
   '/super/': '/super/',
@@ -60,16 +59,12 @@ async function handlePage(event, url, pageKey) {
       return resp;
     });
 
-  if (!cached) {
-    try { return await networkFetch; } catch (e) { return Response.error(); }
+  if (cached) {
+    // 缓存优先：立即返回本地缓存（进页面/返回都是瞬间），后台静默拉新版更新缓存
+    event.waitUntil(networkFetch.catch(() => {}));
+    return cached;
   }
-
-  // 有缓存：给网络 700ms 抢答，超时先用缓存秒开；网络回来后继续更新缓存
-  event.waitUntil(networkFetch.catch(() => {}));
-  return Promise.race([
-    networkFetch.catch(() => cached),
-    new Promise((resolve) => setTimeout(() => resolve(cached), NETWORK_TIMEOUT))
-  ]);
+  try { return await networkFetch; } catch (e) { return Response.error(); }
 }
 
 async function cacheFirst(event, req) {
