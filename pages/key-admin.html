@@ -404,6 +404,20 @@
                 </div>
             </div>
 
+            <!-- 申请审批 -->
+            <div class="card generate-section">
+                <h3>
+                    <span>申请审批</span>
+                    <div style="display: flex; align-items: center;">
+                        <button class="export-btn" onclick="loadApplications()">刷新列表</button>
+                    </div>
+                </h3>
+                <div style="font-size:12px;color:#718096;margin-bottom:8px;">用户在软件激活/续期页提交的申请。批准时设置有效期天数（0=永久）：新申请生成并绑定设备的新码，续期申请为原码续期。</div>
+                <div id="applyList">
+                    <div style="text-align:center; color:#a0aec0; padding:12px;">登录后点击「刷新列表」加载申请</div>
+                </div>
+            </div>
+
             <!-- 生成密钥 -->
             <div class="card generate-section">
                 <h3>生成新密钥</h3>
@@ -471,6 +485,7 @@ window.onload = function() {
         adminPwd = saved;
         showAdminPanel();
         loadKeys();
+        loadApplications();   // 自动登录后同步拉取申请
     }
 
     // 回车登录
@@ -496,6 +511,7 @@ function adminLogin() {
             localStorage.setItem('admin_pwd', pwd);
             showAdminPanel();
             renderData(data);
+            loadApplications();   // 登录即拉取待审批申请
         } else {
             document.getElementById('loginError').textContent = data.error || '登录失败';
         }
@@ -798,6 +814,92 @@ function renewKey(key) {
         }
     })
     .catch(e => alert('网络错误：' + e.message));
+}
+
+// ============ 申请审批 ============
+function fmtTime(ts) {
+    if (!ts) return '-';
+    const d = new Date(ts);
+    return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+function fmtExpireAt(expireAt) {
+    if (!expireAt) return '永久有效';
+    const d = new Date(expireAt);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} 到期`;
+}
+async function loadApplications() {
+    const box = document.getElementById('applyList');
+    box.innerHTML = '<div style="text-align:center;color:#a0aec0;padding:12px;">加载中...</div>';
+    try {
+        const r = await fetch(API_BASE + '/admin/applications?password=' + encodeURIComponent(adminPwd), { cache: 'no-store' });
+        const d = await r.json();
+        if (!d.success) { box.innerHTML = '<div style="color:#e53e3e;padding:8px;">' + (d.error || '加载失败') + '</div>'; return; }
+        renderApplications(d.items || []);
+    } catch (e) {
+        box.innerHTML = '<div style="color:#e53e3e;padding:8px;">网络错误：' + e.message + '</div>';
+    }
+}
+function renderApplications(items) {
+    const box = document.getElementById('applyList');
+    if (!items.length) {
+        box.innerHTML = '<div style="text-align:center;color:#a0aec0;padding:12px;">暂无申请</div>';
+        return;
+    }
+    const pending = items.filter(i => i.status === 'pending');
+    const badge = s => s === 'pending' ? '<span style="color:#d69e2e;font-weight:bold;">待审核</span>'
+                    : s === 'approved' ? '<span style="color:#38a169;font-weight:bold;">已通过</span>'
+                    : '<span style="color:#e53e3e;font-weight:bold;">已拒绝</span>';
+    let html = '';
+    if (pending.length) html += `<div style="font-size:12px;color:#718096;margin:4px 0;">待审核 ${pending.length} 条，建议按提交时间从早到晚处理</div>`;
+    for (const a of items) {
+        const typeTxt = a.type === 'new' ? '新激活' : '续期';
+        html += `<div style="border:1px solid #e2e8f0;border-radius:8px;padding:10px;margin-bottom:8px;font-size:13px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+                <b>${typeTxt}申请 · ${escapeHtml(a.nickname)}</b> ${badge(a.status)}
+            </div>
+            <div style="color:#4a5568;margin-top:4px;">编号 <code>${a.id}</code> · 联系方式 <b>${escapeHtml(a.contact)}</b> · 提交 ${fmtTime(a.createdAt)}</div>
+            ${a.type === 'renew' ? `<div style="color:#4a5568;">续期密钥：<code>${escapeHtml(a.renewKey || '')}</code></div>` : ''}
+            ${a.note ? `<div style="color:#718096;margin-top:2px;">备注：${escapeHtml(a.note)}</div>` : ''}
+            ${a.status === 'approved' ? `<div style="color:#38a169;margin-top:4px;">已批：${escapeHtml(a.resultKey || a.renewKey || '')} · ${fmtExpireAt(a.expireAt)}</div>` : ''}
+            ${a.status === 'rejected' ? `<div style="color:#e53e3e;margin-top:4px;">拒绝原因：${escapeHtml(a.rejectReason || '')}</div>` : ''}
+            ${a.status === 'pending' ? `<div style="margin-top:8px;">
+                <input type="number" id="applyDays_${a.id}" value="30" min="0" max="3650" style="width:90px;padding:4px 6px;border:1px solid #cbd5e0;border-radius:6px;" title="有效期天数，0=永久">
+                <button class="export-btn" onclick="approveApplication('${a.id}')">通过</button>
+                <button class="export-btn" style="background:#e53e3e;" onclick="rejectApplication('${a.id}')">拒绝</button>
+                <span style="font-size:11px;color:#718096;">天数 0 = 永久</span>
+            </div>` : ''}
+        </div>`;
+    }
+    box.innerHTML = html;
+}
+async function approveApplication(id) {
+    const days = parseInt(document.getElementById('applyDays_' + id).value);
+    const d = isNaN(days) ? 30 : Math.max(0, days);
+    if (!confirm(`通过申请 ${id}？\n有效期：${d === 0 ? '永久' : d + ' 天'}\n（新申请=发新码并绑定其设备；续期申请=原码续期）`)) return;
+    try {
+        const r = await fetch(API_BASE + '/admin/application-approve', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ adminPassword: adminPwd, id, action: 'approve', days: d })
+        });
+        const data = await r.json();
+        if (data.success) {
+            alert('已通过' + (data.type === 'new' ? '，新密钥：' + data.key : '，原密钥已续期'));
+            loadApplications();
+        } else alert(data.error || '操作失败');
+    } catch (e) { alert('网络错误：' + e.message); }
+}
+async function rejectApplication(id) {
+    const reason = prompt('拒绝原因（用户查询申请时可见）：', '暂未通过审核');
+    if (reason === null) return;
+    try {
+        const r = await fetch(API_BASE + '/admin/application-approve', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ adminPassword: adminPwd, id, action: 'reject', rejectReason: reason })
+        });
+        const data = await r.json();
+        if (data.success) { alert('已拒绝'); loadApplications(); }
+        else alert(data.error || '操作失败');
+    } catch (e) { alert('网络错误：' + e.message); }
 }
 
 // 批量续期：对勾选的密钥统一设置天数
