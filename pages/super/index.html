@@ -1292,6 +1292,7 @@
             <button id="keyActivateBtn" onclick="activateKey()">激 活</button>
             <div class="key-activate-error" id="keyError"></div>
             <div class="key-apply-link" onclick="openKeyApply('new')">申请密钥</div>
+            <div class="key-apply-link" id="oldKeyRestore" style="display:none;margin-top:6px;" onclick="restoreOldKey()">旧版已激活？点此恢复</div>
         </div>
     </div>
 
@@ -1593,8 +1594,129 @@
             setTimeout(function() { if (window.reverifyKey) window.reverifyKey(); }, 400);
         }
 
+        // ===== 旧版激活状态自动迁移（旧域名 github.io → 新域名 app.flshop.cn）=====
+        // 旧版把密钥/设备ID存在旧域名 localStorage；通过旧域名下的 key-migrate.html
+        // （隐藏 iframe + postMessage）取回，设备ID 一并写入，服务端按原绑定校验，无需改库。
+        var MIGRATE_ORIGIN = 'https://doctorstrange1122.github.io';
+        var MIGRATE_URL = MIGRATE_ORIGIN + '/huafei/super/key-migrate.html';
+        var MIGRATE_THROTTLE_KEY = 'app_key_migrate_last_try';
+
+        function showRestoreLink() {
+            var lnk = document.getElementById('oldKeyRestore');
+            if (lnk && !window.__keyValid && !localStorage.getItem(STORAGE_KEY)) lnk.style.display = '';
+        }
+
+        function tryMigrateOldKey() {
+            return new Promise(function(resolve) {
+                if (location.protocol !== 'https:' || !/(^|\.)app\.flshop\.cn$/i.test(location.hostname)) { resolve(null); return; }
+                if (localStorage.getItem(STORAGE_KEY)) { resolve(null); return; }
+                var last = parseInt(localStorage.getItem(MIGRATE_THROTTLE_KEY) || '0', 10) || 0;
+                if (Date.now() - last < 5 * 60 * 1000) { resolve(null); return; }
+                localStorage.setItem(MIGRATE_THROTTLE_KEY, String(Date.now()));
+                var done = false, timer = null, iframe = null;
+                function finish(data) {
+                    if (done) return;
+                    done = true;
+                    clearTimeout(timer);
+                    window.removeEventListener('message', onMsg);
+                    if (iframe && iframe.parentNode) iframe.parentNode.removeChild(iframe);
+                    resolve(data || null);
+                }
+                function onMsg(e) {
+                    if (e.origin !== MIGRATE_ORIGIN) return;
+                    var d = e.data;
+                    if (!d || d.type !== 'huafei-key-migrate') return;
+                    if (d.key && d.deviceId) finish(d); else finish(null);
+                }
+                window.addEventListener('message', onMsg);
+                iframe = document.createElement('iframe');
+                iframe.style.display = 'none';
+                iframe.src = MIGRATE_URL;
+                (document.body || document.documentElement).appendChild(iframe);
+                timer = setTimeout(function() { finish(null); }, 4500);
+            });
+        }
+
+        // 校验并写入迁移来的旧密钥（校验通过才落本地，避免污染）
+        async function applyMigratedKey(old) {
+            if (!old || !old.key) return false;
+            if (window.__keyValid) return true;
+            var deviceId = old.deviceId || getDeviceId();
+            var data = null;
+            try {
+                var resp = await fetch(KEY_API_BASE + '/verify', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ key: old.key, deviceId: deviceId })
+                });
+                data = await resp.json();
+            } catch (e) { return false; }
+            if (data && data.valid) {
+                localStorage.setItem(STORAGE_KEY, old.key);
+                localStorage.setItem(STORAGE_DEVICE, deviceId);
+                saveLocalExpireAt(data.expireAt);
+                localStorage.setItem('app_last_verify', String(Date.now()));
+                _isExpired = false;
+                window.__keyValid = true;
+                hideExpiredOverlay();
+                hideActivateOverlay();
+                var errEl = document.getElementById('keyError');
+                if (errEl) errEl.textContent = '';
+                return true;
+            }
+            if (data && data.expired) {
+                localStorage.setItem(STORAGE_KEY, old.key);
+                localStorage.setItem(STORAGE_DEVICE, deviceId);
+                saveLocalExpireAt(data.expireAt);
+                hideActivateOverlay();
+                showExpiredOverlay(data.key || old.key);
+                return false;
+            }
+            var errEl2 = document.getElementById('keyError');
+            if (errEl2) errEl2.textContent = '检测到旧版授权，但校验未通过（可能已被解绑或更换设备），请联系管理员';
+            return false;
+        }
+
+        // 整页桥接兜底：跳旧域名读取 localStorage 后带 #m= 跳回本页
+        window.restoreOldKey = function() {
+            location.href = MIGRATE_URL + '?bridge=1';
+        };
+
+        // 读取桥接回跳带回的数据（#m=...），读完立即清除 hash
+        function consumeMigrateHash() {
+            var m = location.hash.match(/[#&]m=([^&]+)/);
+            if (!m) return null;
+            try {
+                var p = JSON.parse(decodeURIComponent(m[1]));
+                try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+                return p;
+            } catch (e) { return null; }
+        }
+
         // 激活弹窗已前置到 body 顶部，脚本执行时元素已就绪：立即检查激活状态，不等待整页解析
-        init();
+        var _migrateHash = consumeMigrateHash();
+        init().then(function() {
+            if (_migrateHash) {
+                // 从旧域名整页桥接回来：直接校验并恢复
+                applyMigratedKey(_migrateHash).then(function(ok) {
+                    if (!ok) showRestoreLink();
+                });
+                return;
+            }
+            if (localStorage.getItem(STORAGE_KEY)) return;
+            // 本地没有密钥：后台尝试 iframe 迁移旧版激活状态，失败则露出整页恢复入口
+            var tipEl = document.getElementById('keyError');
+            if (tipEl && !window.__keyValid) tipEl.textContent = '正在检测旧版本授权…';
+            tryMigrateOldKey().then(function(old) {
+                if (old && old.key && old.deviceId) {
+                    applyMigratedKey(old).then(function(ok) { if (!ok) showRestoreLink(); });
+                } else {
+                    var el = document.getElementById('keyError');
+                    if (el && !window.__keyValid && el.textContent === '正在检测旧版本授权…') el.textContent = '';
+                    showRestoreLink();
+                }
+            });
+        });
     })();
     </script>
 
