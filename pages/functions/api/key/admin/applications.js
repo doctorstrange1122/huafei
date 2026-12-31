@@ -32,39 +32,34 @@ function generateKey() {
     return `DT-${seg()}-${seg()}-${seg()}`;
 }
 
+import { keyGet, keyPut, keyList } from '../_store.js';
+
 // ---- 列表 ----
 export async function onRequestGet(context) {
     const { request, env } = context;
-    const KV = env.KEY_STORE;
     const pwd = new URL(request.url).searchParams.get('password') || '';
     if (!checkAdmin(env, pwd)) return json({ success: false, error: '密码错误' }, 401);
-    if (!KV) return json({ success: false, error: '服务未配置存储' }, 500);
+    if (!env.KEY_STORE && !env.ACCOUNT_DB) return json({ success: false, error: '服务未配置存储' }, 500);
 
-    const items = [];
-    const list = await KV.list({ prefix: 'apply:' });
-    for (const k of list.keys) {
-        const a = await KV.get(k.name, { type: 'json' });
-        if (a) items.push(a);
-    }
+    const items = (await keyList(env, 'apply:')).map(x => x.obj).filter(Boolean);
     items.sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0));
     return json({ success: true, items });
 }
 
 export async function onRequestPost(context) {
     const { request, env } = context;
-    const KV = env.KEY_STORE;
     // body 只能读一次，先解析再鉴权
     const body = await request.json().catch(() => ({}));
     if (!checkAdmin(env, body.adminPassword)) {
         return json({ success: false, error: '密码错误' }, 401);
     }
-    if (!KV) return json({ success: false, error: '服务未配置存储' }, 500);
+    if (!env.KEY_STORE && !env.ACCOUNT_DB) return json({ success: false, error: '服务未配置存储' }, 500);
 
     const id = String(body.id || '').trim().toUpperCase();
     const action = body.action === 'reject' ? 'reject' : 'approve';
     if (!id) return json({ success: false, error: '缺少申请编号' }, 400);
 
-    const a = await KV.get(`apply:${id}`, { type: 'json' });
+    const a = await keyGet(env, `apply:${id}`);
     if (!a) return json({ success: false, error: '申请不存在' }, 404);
     if (a.status !== 'pending') return json({ success: false, error: '该申请已处理过' }, 400);
 
@@ -74,7 +69,7 @@ export async function onRequestPost(context) {
     if (action === 'reject') {
         a.status = 'rejected';
         a.rejectReason = String(body.rejectReason || '暂未通过').slice(0, 100);
-        await KV.put(`apply:${id}`, JSON.stringify(a));
+        await keyPut(env, `apply:${id}`, a);
         return json({ success: true, status: 'rejected' });
     }
 
@@ -91,7 +86,7 @@ export async function onRequestPost(context) {
         let key = generateKey();
         // 极小概率撞码，重试几次
         for (let i = 0; i < 3; i++) {
-            if (!(await KV.get(`key:${key}`, { type: 'json' }))) break;
+            if (!(await keyGet(env, `key:${key}`))) break;
             key = generateKey();
         }
         const keyData = {
@@ -99,25 +94,25 @@ export async function onRequestPost(context) {
             deviceId: a.deviceId, activatedAt: now, createdAt: now,
             expireAt, durationDays: days, fromApply: id
         };
-        await KV.put(`key:${key}`, JSON.stringify(keyData));
+        await keyPut(env, `key:${key}`, keyData);
         a.status = 'approved';
         a.resultKey = key;
         a.days = days;
         a.expireAt = expireAt;
-        await KV.put(`apply:${id}`, JSON.stringify(a));
+        await keyPut(env, `apply:${id}`, a);
         return json({ success: true, status: 'approved', type: 'new', key, days, expireAt });
     }
 
     // renew：对原密钥重设有效期（设备绑定不变）
-    const kd = await KV.get(`key:${a.renewKey}`, { type: 'json' });
+    const kd = await keyGet(env, `key:${a.renewKey}`);
     if (!kd) return json({ success: false, error: '原密钥已不存在' }, 404);
     kd.expireAt = expireAt;
     kd.durationDays = days;
-    await KV.put(`key:${a.renewKey}`, JSON.stringify(kd));
+    await keyPut(env, `key:${a.renewKey}`, kd);
     a.status = 'approved';
     a.days = days;
     a.expireAt = expireAt;
-    await KV.put(`apply:${id}`, JSON.stringify(a));
+    await keyPut(env, `apply:${id}`, a);
     return json({ success: true, status: 'approved', type: 'renew', key: a.renewKey, days, expireAt });
 }
 
