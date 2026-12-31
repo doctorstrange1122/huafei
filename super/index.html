@@ -5413,6 +5413,43 @@ async function resolveProductId(productLink) {
             font-size: 48px;
             margin-bottom: 12px;
         }
+        /* ===== 密钥申请入口与弹窗 ===== */
+        .key-apply-link {
+            margin-top: 16px;
+            font-size: 13px;
+            color: var(--accent);
+            text-decoration: underline;
+            cursor: pointer;
+            user-select: none;
+        }
+        .key-apply-link:active { opacity: 0.6; }
+        #keyApplyOverlay {
+            position: fixed; inset: 0;
+            background: rgba(0,0,0,0.55);
+            display: none; align-items: center; justify-content: center;
+            z-index: 10001; padding: 20px;
+        }
+        #keyApplyOverlay.active { display: flex; }
+        #keyApplyOverlay .key-activate-card { text-align: left; max-height: 88vh; overflow-y: auto; }
+        #keyApplyOverlay h2 { text-align: center; }
+        #keyApplyOverlay .subtitle { text-align: center; }
+        #keyApplyOverlay textarea {
+            width: 100%; padding: 12px 16px; font-size: 14px;
+            border: 2px solid var(--input-border); border-radius: 10px;
+            margin-bottom: 14px; background: var(--input-bg); color: var(--text-main);
+            outline: none; resize: none; font-family: inherit;
+        }
+        #keyApplyOverlay .field-label {
+            font-size: 12px; color: var(--text-sub); margin-bottom: 6px;
+        }
+        .key-apply-divider {
+            display: flex; align-items: center; margin: 18px 0 14px;
+            color: var(--text-sub); font-size: 12px;
+        }
+        .key-apply-divider::before, .key-apply-divider::after {
+            content: ''; flex: 1; height: 1px; background: var(--input-border);
+        }
+        .key-apply-divider span { padding: 0 10px; }
         /* ===== 主界面顶部 tab（主题自适应） ===== */
         .main-tabs { display: flex; gap: 6px; background: var(--card-bg); border-radius: 12px; padding: 4px; margin: 2px 0 12px; box-shadow: 0 1px 3px var(--card-shadow); }
         .main-tab { flex: 1; border: 0; background: transparent; padding: 9px 0; font-size: 14px; color: var(--text-sub); border-radius: 9px; -webkit-tap-highlight-color: transparent; }
@@ -5485,6 +5522,7 @@ async function resolveProductId(productLink) {
             <input type="text" id="keyInput" placeholder="DT-XXXX-XXXX-XXXX" autocomplete="off" maxlength="20">
             <button id="keyActivateBtn" onclick="activateKey()">激 活</button>
             <div class="key-activate-error" id="keyError"></div>
+            <div class="key-apply-link" onclick="openKeyApply('new')">申请密钥</div>
         </div>
     </div>
 
@@ -5498,6 +5536,37 @@ async function resolveProductId(productLink) {
             <button id="keyReverifyBtn" onclick="reverifyKey()">我已续期，重新验证</button>
             <button type="button" class="btn-ghost" id="expiredCopyBtn" onclick="copyExpiredKey()">复制密钥</button>
             <div class="key-activate-error" id="reverifyError"></div>
+            <div class="key-apply-link" onclick="openKeyApply('renew')">申请续期</div>
+        </div>
+    </div>
+
+    <!-- 密钥申请弹窗：提交后由管理员审批，凭申请编号查询结果 -->
+    <div id="keyApplyOverlay">
+        <div class="key-activate-card">
+            <div class="key-icon">📝</div>
+            <h2 id="keyApplyTitle">申请密钥</h2>
+            <p class="subtitle" id="keyApplySub">提交后由管理员审批，审批通过后凭申请编号取密钥</p>
+
+            <div id="keyApplyKeyRow" style="display:none;">
+                <div class="field-label">要续期的密钥</div>
+                <input type="text" id="keyApplyKeyInput" placeholder="DT-XXXX-XXXX-XXXX" autocomplete="off" maxlength="20">
+            </div>
+            <div class="field-label">昵称（怎么称呼您）</div>
+            <input type="text" id="keyApplyNickname" placeholder="20 字以内" maxlength="20">
+            <div class="field-label">联系方式（微信 / QQ）</div>
+            <input type="text" id="keyApplyContact" placeholder="方便管理员联系您" maxlength="60">
+            <div class="field-label">备注（可选）</div>
+            <textarea id="keyApplyNote" rows="2" placeholder="有什么想说明的，留空也可以" maxlength="200"></textarea>
+
+            <button id="keyApplySubmitBtn" onclick="submitKeyApply()">提交申请</button>
+            <div class="key-activate-error" id="keyApplyErr"></div>
+            <div class="key-apply-link" onclick="closeKeyApply()" style="text-align:center;display:block;">返回</div>
+
+            <div class="key-apply-divider"><span>查询审批结果</span></div>
+            <div class="field-label">申请编号</div>
+            <input type="text" id="keyApplyQueryId" placeholder="AP-XXXXXXX-XXXX" autocomplete="off" maxlength="24">
+            <button type="button" class="btn-ghost" onclick="queryKeyApply()">查询结果</button>
+            <div id="keyApplyResult" style="font-size:13px;line-height:1.7;margin-top:10px;word-break:break-all;"></div>
         </div>
     </div>
 
@@ -5737,6 +5806,109 @@ async function resolveProductId(productLink) {
         };
         window.copyMyKey = function() {
             if (_myCurrentKey) copyToClipboard(_myCurrentKey);
+        };
+
+        // ===== 密钥申请：激活弹窗「申请密钥」/ 过期弹窗「申请续期」=====
+        var KEY_APPLY_ID_STORE = 'app_last_apply_id';
+        window.openKeyApply = function(type) {
+            var ov = document.getElementById('keyApplyOverlay');
+            if (!ov) return;
+            var isRenew = type === 'renew';
+            document.getElementById('keyApplyTitle').textContent = isRenew ? '申请续期' : '申请密钥';
+            document.getElementById('keyApplySub').innerHTML = isRenew
+                ? '为现有密钥申请续期，管理员审批通过后恢复使用'
+                : '提交后由管理员审批，审批通过后凭申请编号取密钥';
+            document.getElementById('keyApplyKeyRow').style.display = isRenew ? '' : 'none';
+            if (isRenew) {
+                var expiredBox = document.getElementById('expiredKeyText');
+                var k = ((expiredBox && expiredBox.textContent) || '').trim() || localStorage.getItem(STORAGE_KEY) || '';
+                document.getElementById('keyApplyKeyInput').value = k;
+            }
+            document.getElementById('keyApplyErr').textContent = '';
+            document.getElementById('keyApplyResult').innerHTML = '';
+            // 带出上次提交的申请编号，方便回来查询
+            var lastId = localStorage.getItem(KEY_APPLY_ID_STORE) || '';
+            document.getElementById('keyApplyQueryId').value = lastId;
+            ov.classList.add('active');
+        };
+        window.closeKeyApply = function() {
+            var ov = document.getElementById('keyApplyOverlay');
+            if (ov) ov.classList.remove('active');
+        };
+        window.submitKeyApply = async function() {
+            var errEl = document.getElementById('keyApplyErr');
+            var btn = document.getElementById('keyApplySubmitBtn');
+            errEl.textContent = '';
+            var nickname = document.getElementById('keyApplyNickname').value.trim();
+            var contact = document.getElementById('keyApplyContact').value.trim();
+            var note = document.getElementById('keyApplyNote').value.trim();
+            var isRenew = document.getElementById('keyApplyKeyRow').style.display !== 'none';
+            var renewKey = document.getElementById('keyApplyKeyInput').value.trim().toUpperCase();
+            if (isRenew && !/^DT-[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/.test(renewKey)) {
+                errEl.textContent = '请填写正确的密钥格式（DT-XXXX-XXXX-XXXX）';
+                return;
+            }
+            btn.disabled = true;
+            btn.textContent = '提交中...';
+            try {
+                var resp = await fetch(KEY_API_BASE + '/apply', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        type: isRenew ? 'renew' : 'new',
+                        renewKey: isRenew ? renewKey : '',
+                        nickname: nickname, contact: contact, note: note,
+                        deviceId: getDeviceId()
+                    })
+                });
+                var d = await resp.json();
+                if (d.success) {
+                    localStorage.setItem(KEY_APPLY_ID_STORE, d.id);
+                    document.getElementById('keyApplyQueryId').value = d.id;
+                    errEl.style.color = 'var(--text-sub)';
+                    errEl.textContent = '已提交 ✓ 申请编号：' + d.id + '，请记住此编号，稍后可在下方查询审批结果';
+                    queryKeyApply();
+                } else {
+                    errEl.style.color = '';
+                    errEl.textContent = d.error || '提交失败，请稍后重试';
+                }
+            } catch (e) {
+                errEl.style.color = '';
+                errEl.textContent = '网络异常，请检查网络后重试';
+            }
+            btn.disabled = false;
+            btn.textContent = '提交申请';
+        };
+        window.queryKeyApply = async function() {
+            var id = document.getElementById('keyApplyQueryId').value.trim().toUpperCase();
+            var out = document.getElementById('keyApplyResult');
+            if (!id) { out.innerHTML = '<span style="color:var(--error-text);">请先填写申请编号</span>'; return; }
+            out.innerHTML = '查询中...';
+            try {
+                var resp = await fetch(KEY_API_BASE + '/apply?id=' + encodeURIComponent(id), { cache: 'no-store' });
+                var d = await resp.json();
+                if (!d.success) { out.innerHTML = '<span style="color:var(--error-text);">' + escapeHtml(d.error || '查询失败') + '</span>'; return; }
+                var dt = d.processedAt ? new Date(d.processedAt).toLocaleString('zh-CN') : '';
+                if (d.status === 'pending') {
+                    out.innerHTML = '⏳ <b>审批中</b>，请稍后再来查询（提交时间 ' + new Date(d.createdAt).toLocaleString('zh-CN') + '）';
+                } else if (d.status === 'rejected') {
+                    out.innerHTML = '❌ <b>未通过</b>' + (d.rejectReason ? '：' + escapeHtml(d.rejectReason) : '') + (dt ? '<br><span style="color:var(--text-sub);font-size:12px;">' + dt + '</span>' : '');
+                } else if (d.status === 'approved') {
+                    if (d.renewed) {
+                        out.innerHTML = '✅ <b>已续期！</b>密钥 ' + escapeHtml(d.key) + ' 有效期至 ' + new Date(d.expireAt).toLocaleString('zh-CN') +
+                            '<br><button type="button" class="btn-ghost" style="margin-top:10px;" onclick="closeKeyApply();reverifyKey();">重新验证，恢复使用</button>';
+                    } else {
+                        out.innerHTML = '✅ <b>审批通过！</b>您的密钥：<b style="user-select:all;-webkit-user-select:all;">' + escapeHtml(d.key) + '</b>' +
+                            '（有效期' + (d.expireAt ? '至 ' + new Date(d.expireAt).toLocaleString('zh-CN') : '：永久') + '）' +
+                            '<br><button type="button" class="btn-ghost" style="margin-top:10px;" onclick="copyToClipboard(\'' + d.key + '\')">复制密钥</button>' +
+                            '<div style="color:var(--text-sub);font-size:12px;margin-top:8px;">关闭本弹窗，在激活框输入该密钥即可激活（已绑定本设备）</div>';
+                    }
+                } else {
+                    out.textContent = '状态未知，请联系管理员';
+                }
+            } catch (e) {
+                out.innerHTML = '<span style="color:var(--error-text);">网络异常，请稍后重试</span>';
+            }
         };
 
         // 回车激活
