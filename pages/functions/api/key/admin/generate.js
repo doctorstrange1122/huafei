@@ -2,9 +2,10 @@
 // POST /api/key/admin/generate
 // body: { count: 50, adminPassword: "xxx", unlimited: false, durationDays: 30 }
 // durationDays: 有效期天数（激活后起算）；默认 30；0 = 永久有效
+import { keyPut } from '../_store.js';
+
 export async function onRequestPost(context) {
     const { request, env } = context;
-    const KV = env.KEY_STORE;
     const ADMIN_PASSWORD = env.ADMIN_PASSWORD || 'admin123456';
 
     const corsHeaders = {
@@ -59,7 +60,7 @@ export async function onRequestPost(context) {
                 durationDays: durationDays
                 // expireAt 不在此刻写：激活时才按「激活时刻 + durationDays」算出绝对到期日
             };
-            await KV.put(`key:${key}`, JSON.stringify(keyData));
+            await keyPut(env, `key:${key}`, keyData);
             generated.push(key);
         }
 
