@@ -2,9 +2,10 @@
 // POST /api/key/admin/list
 // body: { adminPassword: "xxx" }
 // 返回所有密钥的状态概览
+import { keyList } from '../_store.js';
+
 export async function onRequestPost(context) {
     const { request, env } = context;
-    const KV = env.KEY_STORE;
     const ADMIN_PASSWORD = env.ADMIN_PASSWORD || 'admin123456';
 
     const corsHeaders = {
@@ -25,12 +26,11 @@ export async function onRequestPost(context) {
             });
         }
 
-        // 列出所有 key: 前缀的密钥
-        const list = await KV.list({ prefix: 'key:', limit: 500 });
+        // 读取所有密钥（D1 单条查询，回退 KV.list）
+        const rows = await keyList(env, 'key:');
         const keys = [];
 
-        for (const item of list.keys) {
-            const data = await KV.get(item.name, { type: 'json' });
+        for (const { obj: data } of rows) {
             if (data) {
                 keys.push({
                     key: data.key,
