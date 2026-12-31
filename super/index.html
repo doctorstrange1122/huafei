@@ -5553,8 +5553,6 @@ async function resolveProductId(productLink) {
             </div>
             <div class="field-label">昵称（怎么称呼您）</div>
             <input type="text" id="keyApplyNickname" placeholder="20 字以内" maxlength="20">
-            <div class="field-label">联系方式（微信 / QQ）</div>
-            <input type="text" id="keyApplyContact" placeholder="方便管理员联系您" maxlength="60">
             <div class="field-label">备注（可选）</div>
             <textarea id="keyApplyNote" rows="2" placeholder="有什么想说明的，留空也可以" maxlength="200"></textarea>
 
@@ -5840,7 +5838,6 @@ async function resolveProductId(productLink) {
             var btn = document.getElementById('keyApplySubmitBtn');
             errEl.textContent = '';
             var nickname = document.getElementById('keyApplyNickname').value.trim();
-            var contact = document.getElementById('keyApplyContact').value.trim();
             var note = document.getElementById('keyApplyNote').value.trim();
             var isRenew = document.getElementById('keyApplyKeyRow').style.display !== 'none';
             var renewKey = document.getElementById('keyApplyKeyInput').value.trim().toUpperCase();
@@ -5857,7 +5854,7 @@ async function resolveProductId(productLink) {
                     body: JSON.stringify({
                         type: isRenew ? 'renew' : 'new',
                         renewKey: isRenew ? renewKey : '',
-                        nickname: nickname, contact: contact, note: note,
+                        nickname: nickname, note: note,
                         deviceId: getDeviceId()
                     })
                 });
