@@ -1551,7 +1551,7 @@
         // ===== 密钥申请：跳转到独立申请页 apply.html（避免弹窗层级问题）=====
         window.openKeyApply = function(type) {
             var isRenew = type === 'renew';
-            var url = 'apply.html?type=' + (isRenew ? 'renew' : 'new');
+            var url = 'apply?type=' + (isRenew ? 'renew' : 'new');
             if (isRenew) {
                 var expiredBox = document.getElementById('expiredKeyText');
                 var k = ((expiredBox && expiredBox.textContent) || '').trim() || localStorage.getItem(STORAGE_KEY) || '';

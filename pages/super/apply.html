@@ -65,7 +65,16 @@
     button:disabled { opacity: 0.6; cursor: not-allowed; }
     .btn-ghost { background: var(--weak-bg); color: var(--text-main); border: 1px solid var(--input-border); font-size: 15px; padding: 12px; }
     .msg { color: var(--error-text); font-size: 13px; text-align: center; margin-top: 10px; min-height: 18px; line-height: 1.6; }
-    .back-link { display: block; text-align: center; margin-top: 14px; font-size: 13px; color: var(--accent); text-decoration: underline; cursor: pointer; }
+    .back-link {
+        position: fixed; top: calc(14px + env(safe-area-inset-top, 0px)); left: 14px; z-index: 100;
+        display: inline-flex; align-items: center; gap: 4px;
+        padding: 7px 14px; border-radius: 999px;
+        background: var(--card-bg); border: 1px solid var(--input-border);
+        color: var(--text-main); font-size: 14px; font-weight: 500;
+        text-decoration: none; box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        -webkit-tap-highlight-color: transparent;
+    }
+    .back-link:active { transform: scale(0.96); }
     .divider { display: flex; align-items: center; margin: 18px 0 14px; color: var(--text-sub); font-size: 12px; }
     .divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--input-border); }
     .divider span { padding: 0 10px; }
@@ -81,6 +90,7 @@
 </style>
 </head>
 <body>
+<a class="back-link" href="./" onclick="goBack(event)">← 返回</a>
 <div class="card">
     <div class="key-icon">📝</div>
     <h2 id="pageTitle">申请密钥</h2>
@@ -97,7 +107,6 @@
 
     <button id="submitBtn" onclick="submitApply()">提交申请</button>
     <div class="msg" id="msg"></div>
-    <a class="back-link" href="./index.html">返回</a>
 
     <div class="divider"><span>查询审批结果</span></div>
     <div class="field-label">申请编号</div>
@@ -206,6 +215,17 @@
     }
     window.copyKey = function (k) { copyText(k); };
 
+    window.goBack = function (e) {
+        if (e) e.preventDefault();
+        try {
+            if (window.history.length > 1 && document.referrer && document.referrer.indexOf(location.origin) === 0) {
+                history.back();
+                return;
+            }
+        } catch (err) {}
+        location.href = './';
+    };
+
     // ===== 页面模式：new / renew =====
     var isRenew = getParam('type') === 'renew';
     document.getElementById('pageTitle').textContent = isRenew ? '申请续期' : '申请密钥';
@@ -294,7 +314,7 @@
                     out.innerHTML = '✅ <b>审批通过！</b>您的密钥：<b style="user-select:all;-webkit-user-select:all;">' + escapeHtml(d.key) + '</b>' +
                         '（有效期' + (d.expireAt ? '至 ' + new Date(d.expireAt).toLocaleString('zh-CN') : '：永久') + '）' +
                         '<br><button type="button" class="btn-ghost" onclick="copyKey(\'' + d.key + '\')">复制密钥</button>' +
-                        '<div style="color:var(--text-sub);font-size:12px;margin-top:8px;">点击下方「返回」，在激活框输入该密钥即可激活（已绑定本设备）</div>';
+                        '<div style="color:var(--text-sub);font-size:12px;margin-top:8px;">点击左上角「返回」，在激活框输入该密钥即可激活（已绑定本设备）</div>';
                 }
             } else {
                 out.textContent = '状态未知，请联系管理员';
@@ -307,7 +327,7 @@
     // 续期通过后：清掉本地过期缓存，回主页面自动重新验证
     window.reverifyBack = function () {
         try { localStorage.removeItem(STORE_EXPIRE); } catch (e) {}
-        location.href = './index.html?reverify=1&t=' + Date.now();
+        location.href = './?reverify=1&t=' + Date.now();
     };
 })();
 </script>
