@@ -3,7 +3,7 @@
 // 一码一设备：申请通过的新密钥直接绑定申请人 deviceId，不存在设备数量概念
 // GET  /api/key/apply?id=AP-xxxx   用户凭申请编号查询审批状态；通过后直接拿到密钥/续期结果
 //
-// 存储（KV KEY_STORE）：apply:<id> → 申请记录。
+// 存储（D1 key_data 表优先，KV KEY_STORE 镜像兜底）：apply:<id> → 申请记录。
 // 流程：用户提交 → 管理后台（key-admin.html「申请审批」）批准/拒绝 → 用户凭编号查询拿结果。
 // 批准（new）：生成新密钥并直接绑定申请人 deviceId —— 用户查到码后激活时「已激活+同设备」直接通过。
 // 批准（renew）：对原密钥设置新有效期 —— 用户重输原码或点「我已续期，重新验证」即恢复。
@@ -26,10 +26,11 @@ function makeApplyId() {
     return `AP-${t}-${r}`;
 }
 
+import { keyGet, keyPut, keyList } from './_store.js';
+
 export async function onRequestPost(context) {
     const { request, env } = context;
-    const KV = env.KEY_STORE;
-    if (!KV) return json({ success: false, error: '服务未配置存储' }, 500);
+    if (!env.KEY_STORE && !env.ACCOUNT_DB) return json({ success: false, error: '服务未配置存储' }, 500);
 
     try {
         const body = await request.json();
@@ -45,18 +46,14 @@ export async function onRequestPost(context) {
         // 续期申请：原码必须真实存在
         if (type === 'renew') {
             if (!renewKey) return json({ success: false, error: '请填写要续期的密钥' }, 400);
-            const kd = await KV.get(`key:${renewKey}`, { type: 'json' });
+            const kd = await keyGet(env, `key:${renewKey}`);
             if (!kd) return json({ success: false, error: '密钥不存在，请核对后重试' }, 400);
             if (kd.revoked) return json({ success: false, error: '该密钥已作废，无法续期' }, 400);
         }
 
         // 限频：同一设备最多 2 条待审核申请，防刷
-        const list = await KV.list({ prefix: 'apply:' });
-        let pendingOfDevice = 0;
-        for (const k of list.keys) {
-            const a = await KV.get(k.name, { type: 'json' });
-            if (a && a.deviceId === deviceId && a.status === 'pending') pendingOfDevice++;
-        }
+        const apps = await keyList(env, 'apply:');
+        const pendingOfDevice = apps.filter(x => x.obj && x.obj.deviceId === deviceId && x.obj.status === 'pending').length;
         if (pendingOfDevice >= 2) {
             return json({ success: false, error: '您已有待审核的申请，请等待处理后再提交' }, 429);
         }
@@ -69,7 +66,7 @@ export async function onRequestPost(context) {
             createdAt: Date.now(),
             processedAt: 0, resultKey: '', days: 0, expireAt: 0, rejectReason: ''
         };
-        await KV.put(`apply:${id}`, JSON.stringify(record));
+        await keyPut(env, `apply:${id}`, record);
         return json({ success: true, id });
 
     } catch (e) {
@@ -79,13 +76,12 @@ export async function onRequestPost(context) {
 
 export async function onRequestGet(context) {
     const { request, env } = context;
-    const KV = env.KEY_STORE;
-    if (!KV) return json({ success: false, error: '服务未配置存储' }, 500);
+    if (!env.KEY_STORE && !env.ACCOUNT_DB) return json({ success: false, error: '服务未配置存储' }, 500);
 
     const id = (new URL(request.url).searchParams.get('id') || '').trim().toUpperCase();
     if (!id) return json({ success: false, error: '缺少申请编号' }, 400);
 
-    const a = await KV.get(`apply:${id}`, { type: 'json' });
+    const a = await keyGet(env, `apply:${id}`);
     if (!a) return json({ success: false, error: '申请编号不存在，请核对' }, 404);
 
     // 查询返回：状态 +（通过时的）结果。编号本身不可猜，无需再鉴权。
