@@ -1,5 +1,5 @@
 // 密钥申请 API（用户端）
-// POST /api/key/apply          body: { type: 'new'|'renew', renewKey?, nickname, contact, note?, deviceId }
+// POST /api/key/apply          body: { type: 'new'|'renew', renewKey?, nickname, note?, deviceId }
 // 一码一设备：申请通过的新密钥直接绑定申请人 deviceId，不存在设备数量概念
 // GET  /api/key/apply?id=AP-xxxx   用户凭申请编号查询审批状态；通过后直接拿到密钥/续期结果
 //
@@ -35,13 +35,11 @@ export async function onRequestPost(context) {
         const body = await request.json();
         const type = body.type === 'renew' ? 'renew' : 'new';
         const nickname = String(body.nickname || '').trim();
-        const contact = String(body.contact || '').trim();
         const note = String(body.note || '').trim().slice(0, 200);
         const deviceId = String(body.deviceId || '').trim();
         const renewKey = String(body.renewKey || '').trim().toUpperCase();
 
         if (!nickname || nickname.length > 20) return json({ success: false, error: '请填写昵称（20 字以内）' }, 400);
-        if (!contact || contact.length > 60) return json({ success: false, error: '请填写联系方式（微信/QQ）' }, 400);
         if (!deviceId || deviceId.length > 80) return json({ success: false, error: '参数不完整' }, 400);
 
         // 续期申请：原码必须真实存在
@@ -65,7 +63,7 @@ export async function onRequestPost(context) {
 
         const id = makeApplyId();
         const record = {
-            id, type, nickname, contact, note, deviceId,
+            id, type, nickname, note, deviceId,
             renewKey: type === 'renew' ? renewKey : '',
             status: 'pending',
             createdAt: Date.now(),
