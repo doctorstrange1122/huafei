@@ -2,7 +2,7 @@ export async function onRequestGet(context) {
   const REPO = "doctorstrange1122/huafei";
   const HTML_PATH = "super/index.html";
   const CSV_PATH = "data/links.csv";
-  const HUAFEI_LIST = "https://huafei-redirect-pages.pages.dev/api/huafei-list";
+  const HUAFEI_LIST = new URL(context.request.url).origin + "/api/huafei-list";
 
   let htmlText = "";
   let csvText = "";

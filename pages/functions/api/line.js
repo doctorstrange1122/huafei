@@ -451,7 +451,7 @@ export async function onRequest(context) {
       try {
         // 缩略图与预览同用原图代理地址，预热原图缓存即可（20 条，覆盖首屏与常见下滑范围）
         const warm = merged.filter(x => x && x.pic).slice(0, 20).map(x =>
-          fetch('https://huafei-redirect-pages.pages.dev/api/img?u=' + encodeURIComponent(x.pic)).catch(() => null)
+          fetch(new URL('/api/img?u=' + encodeURIComponent(x.pic), request.url).toString()).catch(() => null)
         );
         context.waitUntil(Promise.all(warm));
       } catch (_) {}
