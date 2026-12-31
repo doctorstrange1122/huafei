@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#6b82a0">
+<title>申请密钥</title>
+<style>
+    :root {
+        --bg-1: #e8edf2; --bg-2: #d3dde6; --bg-3: #c2cfd9;
+        --card-bg: #fdfdfe; --card-shadow: rgba(120,140,160,0.1);
+        --text-main: #3a4a5a; --text-title: #4a5c6e; --text-sub: #718096;
+        --text-weak: #9aa8b6; --placeholder: #b0bcc8;
+        --input-bg: #fff; --input-border: #dde3ea; --input-focus: #8ba0b5;
+        --weak-bg: #f0f2f4; --weak-border: #d5d9dd;
+        --error-text: #e53e3e;
+        --accent: #4a5c6e;
+    }
+    [data-theme="dark"] {
+        --bg-1: #171c22; --bg-2: #12161b; --bg-3: #0d1013;
+        --card-bg: #1e242c; --card-shadow: rgba(0,0,0,0.45);
+        --text-main: #dde5ee; --text-title: #e6ecf3; --text-sub: #9aa8b6;
+        --text-weak: #6b7783; --placeholder: #5f6b78;
+        --input-bg: #171d24; --input-border: #333d47; --input-focus: #6b82a0;
+        --weak-bg: #262c34; --weak-border: #3a444e;
+        --error-text: #ff8a8a;
+        --accent: #6b82a0;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+        background: linear-gradient(135deg, var(--bg-1) 0%, var(--bg-2) 50%, var(--bg-3) 100%);
+        min-height: 100vh; color: var(--text-main);
+        padding: 18px 14px 32px;
+        display: flex; justify-content: center; align-items: flex-start;
+    }
+    .card {
+        width: 100%; max-width: 400px;
+        background: var(--card-bg); border-radius: 16px;
+        padding: 26px 20px 22px;
+        box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+    }
+    .key-icon { font-size: 42px; text-align: center; margin-bottom: 8px; }
+    h2 { font-size: 20px; text-align: center; color: var(--text-main); margin-bottom: 8px; }
+    .subtitle { font-size: 13px; color: var(--text-sub); text-align: center; margin-bottom: 18px; line-height: 1.6; }
+    .field-label { font-size: 12px; color: var(--text-sub); margin-bottom: 6px; }
+    input[type=text], textarea {
+        width: 100%; padding: 12px 14px; font-size: 15px;
+        border: 2px solid var(--input-border); border-radius: 10px;
+        background: var(--input-bg); color: var(--text-main);
+        outline: none; margin-bottom: 14px; font-family: inherit;
+        -webkit-appearance: none;
+    }
+    input[type=text]:focus, textarea:focus { border-color: var(--input-focus); }
+    input[type=text]::placeholder, textarea::placeholder { color: var(--placeholder); }
+    textarea { resize: none; }
+    #keyInput { text-transform: uppercase; letter-spacing: 1px; font-family: "SF Mono", Menlo, monospace; }
+    button {
+        width: 100%; padding: 13px; font-size: 16px; font-weight: 600;
+        background: linear-gradient(135deg, #7a93ac, #6b82a0); color: #fff;
+        border: 0; border-radius: 10px; cursor: pointer;
+        transition: transform 0.1s;
+    }
+    button:active { transform: scale(0.98); }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .btn-ghost { background: var(--weak-bg); color: var(--text-main); border: 1px solid var(--input-border); font-size: 15px; padding: 12px; }
+    .msg { color: var(--error-text); font-size: 13px; text-align: center; margin-top: 10px; min-height: 18px; line-height: 1.6; }
+    .back-link { display: block; text-align: center; margin-top: 14px; font-size: 13px; color: var(--accent); text-decoration: underline; cursor: pointer; }
+    .divider { display: flex; align-items: center; margin: 18px 0 14px; color: var(--text-sub); font-size: 12px; }
+    .divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--input-border); }
+    .divider span { padding: 0 10px; }
+    .result { font-size: 13px; line-height: 1.7; margin-top: 10px; word-break: break-all; }
+    .result .btn-ghost { margin-top: 10px; }
+    .toast {
+        position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%);
+        background: rgba(0,0,0,.75); color: #fff; padding: 8px 16px;
+        border-radius: 20px; font-size: 13px; opacity: 0;
+        transition: opacity .2s; pointer-events: none; z-index: 9999;
+    }
+    .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="card">
+    <div class="key-icon">📝</div>
+    <h2 id="pageTitle">申请密钥</h2>
+    <p class="subtitle" id="pageSub">提交后由管理员审批，审批通过后凭申请编号取密钥</p>
+
+    <div id="keyRow" style="display:none;">
+        <div class="field-label">要续期的密钥</div>
+        <input type="text" id="keyInput" placeholder="DT-XXXX-XXXX-XXXX" autocomplete="off" maxlength="20">
+    </div>
+    <div class="field-label">昵称（怎么称呼您）</div>
+    <input type="text" id="nickname" placeholder="20 字以内" maxlength="20">
+    <div class="field-label">备注（可选）</div>
+    <textarea id="note" rows="3" placeholder="有什么想说明的，留空也可以" maxlength="200"></textarea>
+
+    <button id="submitBtn" onclick="submitApply()">提交申请</button>
+    <div class="msg" id="msg"></div>
+    <a class="back-link" href="./index.html">返回</a>
+
+    <div class="divider"><span>查询审批结果</span></div>
+    <div class="field-label">申请编号</div>
+    <input type="text" id="queryId" placeholder="AP-XXXXXXX-XXXX" autocomplete="off" maxlength="24">
+    <button type="button" class="btn-ghost" onclick="queryApply()">查询结果</button>
+    <div class="result" id="result"></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+    var KEY_API_BASE = '/api/key';
+    var STORE_KEY = 'app_activate_key';
+    var STORE_DEVICE = 'app_device_id';
+    var STORE_LAST_ID = 'app_last_apply_id';
+    var STORE_EXPIRE = 'app_expire_at';
+
+    // ===== 主题同步（与主页面一致）=====
+    (function () {
+        var nativeThemeEff = null;
+        try {
+            if (window.NativeBridge && typeof window.NativeBridge.getSystemTheme === 'function') {
+                var nt = window.NativeBridge.getSystemTheme();
+                if (nt === 'dark' || nt === 'light') nativeThemeEff = nt;
+            }
+        } catch (e) {}
+        function getMode() {
+            var t = null;
+            try { t = localStorage.getItem('huafei-theme'); } catch (e) {}
+            if (t !== 'light' && t !== 'dark' && t !== 'system') t = 'system';
+            return t;
+        }
+        function prefersDark() {
+            try { return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches); } catch (e) { return false; }
+        }
+        function effective() {
+            var m = getMode();
+            if (m === 'system') return nativeThemeEff || (prefersDark() ? 'dark' : 'light');
+            return m;
+        }
+        function paint() { document.documentElement.setAttribute('data-theme', effective()); }
+        paint();
+        window.__nativeSetTheme = function (t) {
+            if (t !== 'dark' && t !== 'light') return;
+            nativeThemeEff = t;
+            var m = document.querySelector('meta[name="theme-color"]');
+            if (m) m.setAttribute('content', t === 'dark' ? '#12161b' : '#6b82a0');
+            if (getMode() === 'system') paint();
+        };
+        setInterval(function () { if (getMode() === 'system') paint(); }, 1500);
+        document.addEventListener('visibilitychange', function () {
+            if (document.visibilityState === 'visible') paint();
+        });
+    })();
+
+    function getParam(name) {
+        try { return new URLSearchParams(location.search).get(name) || ''; } catch (e) { return ''; }
+    }
+    function escapeHtml(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+    function getDeviceId() {
+        var id = localStorage.getItem(STORE_DEVICE);
+        if (!id) {
+            id = 'dev_' + Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
+            localStorage.setItem(STORE_DEVICE, id);
+        }
+        return id;
+    }
+    function toast(msg) {
+        var t = document.getElementById('toast');
+        if (!t) return;
+        t.textContent = msg;
+        t.classList.add('show');
+        clearTimeout(toast._t);
+        toast._t = setTimeout(function () { t.classList.remove('show'); }, 1600);
+    }
+    function copyText(text) {
+        var inApp = (typeof NativeBridge !== 'undefined' && NativeBridge && typeof NativeBridge.copyToClipboard === 'function');
+        if (inApp) {
+            try { NativeBridge.copyToClipboard(text); toast('已复制'); return; } catch (e) {}
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(function () { toast('已复制'); }).catch(fallback);
+        } else {
+            fallback();
+        }
+        function fallback() {
+            var ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed'; ta.style.top = '0'; ta.style.left = '0'; ta.style.opacity = '0';
+            ta.setAttribute('readonly', '');
+            document.body.appendChild(ta);
+            var range = document.createRange();
+            range.selectNodeContents(ta);
+            var sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(range);
+            ta.setSelectionRange(0, text.length);
+            try { document.execCommand('copy'); toast('已复制'); } catch (e) { toast('复制失败，请长按手动复制'); }
+            document.body.removeChild(ta);
+            sel.removeAllRanges();
+        }
+    }
+    window.copyKey = function (k) { copyText(k); };
+
+    // ===== 页面模式：new / renew =====
+    var isRenew = getParam('type') === 'renew';
+    document.getElementById('pageTitle').textContent = isRenew ? '申请续期' : '申请密钥';
+    document.getElementById('pageSub').textContent = isRenew
+        ? '为现有密钥申请续期，管理员审批通过后恢复使用'
+        : '提交后由管理员审批，审批通过后凭申请编号取密钥';
+    document.title = isRenew ? '申请续期' : '申请密钥';
+    if (isRenew) {
+        document.getElementById('keyRow').style.display = '';
+        var k = (getParam('key') || '').trim().toUpperCase() || (localStorage.getItem(STORE_KEY) || '').trim().toUpperCase();
+        document.getElementById('keyInput').value = k;
+    }
+    var lastId = localStorage.getItem(STORE_LAST_ID) || '';
+    if (lastId) document.getElementById('queryId').value = lastId;
+
+    // 回车提交（昵称/备注/密钥输入框）
+    ['keyInput', 'nickname', 'note'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) el.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter' && id !== 'note') { e.preventDefault(); submitApply(); }
+        });
+    });
+
+    window.submitApply = async function () {
+        var errEl = document.getElementById('msg');
+        var btn = document.getElementById('submitBtn');
+        errEl.style.color = '';
+        errEl.textContent = '';
+        var nickname = document.getElementById('nickname').value.trim();
+        var note = document.getElementById('note').value.trim();
+        var renewKey = document.getElementById('keyInput').value.trim().toUpperCase();
+        if (isRenew && !/^DT-[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/.test(renewKey)) {
+            errEl.textContent = '请填写正确的密钥格式（DT-XXXX-XXXX-XXXX）';
+            return;
+        }
+        btn.disabled = true;
+        btn.textContent = '提交中...';
+        try {
+            var resp = await fetch(KEY_API_BASE + '/apply', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    type: isRenew ? 'renew' : 'new',
+                    renewKey: isRenew ? renewKey : '',
+                    nickname: nickname,
+                    note: note,
+                    deviceId: getDeviceId()
+                })
+            });
+            var d = await resp.json();
+            if (d.success) {
+                localStorage.setItem(STORE_LAST_ID, d.id);
+                document.getElementById('queryId').value = d.id;
+                errEl.style.color = 'var(--text-sub)';
+                errEl.textContent = '已提交 ✓ 申请编号：' + d.id + '，请记住此编号，稍后可在下方查询审批结果';
+                queryApply();
+            } else {
+                errEl.textContent = d.error || '提交失败，请稍后重试';
+            }
+        } catch (e) {
+            errEl.textContent = '网络异常，请检查网络后重试';
+        }
+        btn.disabled = false;
+        btn.textContent = '提交申请';
+    };
+
+    window.queryApply = async function () {
+        var id = document.getElementById('queryId').value.trim().toUpperCase();
+        var out = document.getElementById('result');
+        if (!id) { out.innerHTML = '<span style="color:var(--error-text);">请先填写申请编号</span>'; return; }
+        out.innerHTML = '查询中...';
+        try {
+            var resp = await fetch(KEY_API_BASE + '/apply?id=' + encodeURIComponent(id), { cache: 'no-store' });
+            var d = await resp.json();
+            if (!d.success) { out.innerHTML = '<span style="color:var(--error-text);">' + escapeHtml(d.error || '查询失败') + '</span>'; return; }
+            var dt = d.processedAt ? new Date(d.processedAt).toLocaleString('zh-CN') : '';
+            if (d.status === 'pending') {
+                out.innerHTML = '⏳ <b>审批中</b>，请稍后再来查询（提交时间 ' + new Date(d.createdAt).toLocaleString('zh-CN') + '）';
+            } else if (d.status === 'rejected') {
+                out.innerHTML = '❌ <b>未通过</b>' + (d.rejectReason ? '：' + escapeHtml(d.rejectReason) : '') + (dt ? '<br><span style="color:var(--text-sub);font-size:12px;">' + dt + '</span>' : '');
+            } else if (d.status === 'approved') {
+                if (d.renewed) {
+                    out.innerHTML = '✅ <b>已续期！</b>密钥 ' + escapeHtml(d.key) + ' 有效期至 ' + new Date(d.expireAt).toLocaleString('zh-CN') +
+                        '<br><button type="button" class="btn-ghost" onclick="reverifyBack()">重新验证，恢复使用</button>';
+                } else {
+                    out.innerHTML = '✅ <b>审批通过！</b>您的密钥：<b style="user-select:all;-webkit-user-select:all;">' + escapeHtml(d.key) + '</b>' +
+                        '（有效期' + (d.expireAt ? '至 ' + new Date(d.expireAt).toLocaleString('zh-CN') : '：永久') + '）' +
+                        '<br><button type="button" class="btn-ghost" onclick="copyKey(\'' + d.key + '\')">复制密钥</button>' +
+                        '<div style="color:var(--text-sub);font-size:12px;margin-top:8px;">点击下方「返回」，在激活框输入该密钥即可激活（已绑定本设备）</div>';
+                }
+            } else {
+                out.textContent = '状态未知，请联系管理员';
+            }
+        } catch (e) {
+            out.innerHTML = '<span style="color:var(--error-text);">网络异常，请稍后重试</span>';
+        }
+    };
+
+    // 续期通过后：清掉本地过期缓存，回主页面自动重新验证
+    window.reverifyBack = function () {
+        try { localStorage.removeItem(STORE_EXPIRE); } catch (e) {}
+        location.href = './index.html?reverify=1&t=' + Date.now();
+    };
+})();
+</script>
+</body>
+</html>
