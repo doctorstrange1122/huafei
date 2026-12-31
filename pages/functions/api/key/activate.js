@@ -6,6 +6,8 @@
 // 安全提醒：该字符串一旦外泄，任何人都能激活使用；仅用于测试，正式环境请从下方常量移除。
 const TEST_KEY = 'DT-TEST-TEST-TEST';
 
+import { keyGet, keyPut } from './_store.js';
+
 const DAY_MS = 86400000;
 
 // 计算到期时间：已有 expireAt（含后台续期写入的）保留，不重复计算；
@@ -24,7 +26,6 @@ function isExpired(keyData, now) {
 
 export async function onRequestPost(context) {
     const { request, env } = context;
-    const KV = env.KEY_STORE;
 
     // CORS 头
     const corsHeaders = {
@@ -56,8 +57,8 @@ export async function onRequestPost(context) {
             }), { headers: corsHeaders });
         }
 
-        // 从 KV 查找密钥
-        const keyData = await KV.get(`key:${key}`, { type: 'json' });
+        // 从存储查找密钥（D1 优先，回退 KV）
+        const keyData = await keyGet(env, `key:${key}`);
 
         if (!keyData) {
             return new Response(JSON.stringify({ success: false, error: '密钥不存在' }), {
@@ -96,7 +97,7 @@ export async function onRequestPost(context) {
                 keyData.expireAt = calcExpireAt(keyData, now);
             }
             keyData.deviceId = keyData.devices.join(',');
-            await KV.put(`key:${key}`, JSON.stringify(keyData));
+            await keyPut(env, `key:${key}`, keyData);
             return new Response(JSON.stringify({
                 success: true,
                 activated: true,
@@ -133,7 +134,7 @@ export async function onRequestPost(context) {
         // 首次激活：按天数算出到期时间并落库
         keyData.expireAt = calcExpireAt(keyData, now);
 
-        await KV.put(`key:${key}`, JSON.stringify(keyData));
+        await keyPut(env, `key:${key}`, keyData);
 
         return new Response(JSON.stringify({
             success: true,
