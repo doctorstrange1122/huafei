@@ -5809,25 +5809,17 @@ async function resolveProductId(productLink) {
         // ===== 密钥申请：激活弹窗「申请密钥」/ 过期弹窗「申请续期」=====
         var KEY_APPLY_ID_STORE = 'app_last_apply_id';
         window.openKeyApply = function(type) {
-            var ov = document.getElementById('keyApplyOverlay');
-            if (!ov) return;
+            // 2026-12-31：旧域名页面同步改为跳转到独立申请页（与新版一致，避免弹窗被激活/过期层盖住）
+            // 旧版 1.2 APK 仍从 github.io 加载本页，改这里即可让老设备也用上跳转申请页，无需重装 APK
             var isRenew = type === 'renew';
-            document.getElementById('keyApplyTitle').textContent = isRenew ? '申请续期' : '申请密钥';
-            document.getElementById('keyApplySub').innerHTML = isRenew
-                ? '为现有密钥申请续期，管理员审批通过后恢复使用'
-                : '提交后由管理员审批，审批通过后凭申请编号取密钥';
-            document.getElementById('keyApplyKeyRow').style.display = isRenew ? '' : 'none';
+            var k = '';
             if (isRenew) {
                 var expiredBox = document.getElementById('expiredKeyText');
-                var k = ((expiredBox && expiredBox.textContent) || '').trim() || localStorage.getItem(STORAGE_KEY) || '';
-                document.getElementById('keyApplyKeyInput').value = k;
+                k = ((expiredBox && expiredBox.textContent) || '').trim() || (localStorage.getItem('app_activate_key') || '');
             }
-            document.getElementById('keyApplyErr').textContent = '';
-            document.getElementById('keyApplyResult').innerHTML = '';
-            // 带出上次提交的申请编号，方便回来查询
-            var lastId = localStorage.getItem(KEY_APPLY_ID_STORE) || '';
-            document.getElementById('keyApplyQueryId').value = lastId;
-            ov.classList.add('active');
+            var url = 'https://app.flshop.cn/super/apply?type=' + (isRenew ? 'renew' : 'new');
+            if (isRenew && k) url += '&key=' + encodeURIComponent(k);
+            window.location.href = url;
         };
         window.closeKeyApply = function() {
             var ov = document.getElementById('keyApplyOverlay');
