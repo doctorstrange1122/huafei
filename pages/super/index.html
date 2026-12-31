@@ -5870,5 +5870,14 @@ async function resolveProductId(productLink) {
         <img id="qrLightboxImg" src="" alt="二维码原图" />
         <button type="button" class="lb-save-btn" id="lbSaveBtn" onclick="savePreviewPic(event)">保存到图库</button>
     </div>
+
+    <!-- 页面秒开缓存：Service Worker 缓存首页 HTML，二次打开先用缓存秒开、后台更新 -->
+    <script>
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', function() {
+                navigator.serviceWorker.register('sw.js', { scope: './' }).catch(function() {});
+            });
+        }
+    </script>
 </body>
 </html>
