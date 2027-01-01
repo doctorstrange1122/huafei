@@ -24,9 +24,10 @@ const K_DAY = 'line:day:';
 const MAX_ITEMS = 120;      // 对外展示条数上限（D1 内可保留更多历史）
 const VIEW_TTL = 6 * 3600;  // 缓存超过 6 小时，下次打开自动补拉
 const REFRESH_GAP = 10;     // 用户手动刷新最短间隔（秒）
-const CRON_GAP_MS = 35000;  // cron 最短间隔（毫秒）：alarm 每分钟一次，留出余量防止重叠
+const CRON_GAP_MS = 45000;  // cron 最短间隔（毫秒）：alarm 每分钟一次，留出余量防止重叠
 const REFRESH_LOCK_MS = 8000;
 const MIRROR_MIN_GAP = 10 * 60 * 1000; // KV 兜底镜像最短写入间隔（省 KV 写配额）
+const AUX_GAP_MS = 5 * 60 * 1000;      // 重试未转链条目 / 补数字ID 等辅助任务间隔（避免每分钟都拖慢主采集）
 
 const D1_META_K = 'latest';
 const D1_LOCK_K = 'run';
@@ -85,7 +86,7 @@ async function convertOne(item, ctx) {
       version: 'v1.3.1',
       goodsId: item.id,
       pid: ctx.pid,
-    }, ctx.appKey, ctx.appSecret, 12000);
+    }, ctx.appKey, ctx.appSecret, 8000);
 
     const d = (r && r.data) || {};
     if (r && r.code === 0 && (d.shortUrl || d.tpwd)) {
@@ -138,7 +139,7 @@ async function pullPage(pageId, ctx) {
     version: 'v4.0.0',
     pageId: String(pageId),
     pageSize: '20',
-  }, ctx.appKey, ctx.appSecret, 15000);
+  }, ctx.appKey, ctx.appSecret, 10000);
   const list = ((r && r.data && r.data.list) || []);
   return list.map(normItem);
 }
@@ -651,10 +652,30 @@ export async function onRequest(context) {
       if (mode !== 'seed') break;   // refresh/cron 只拉最新一页
     }
 
+    // 辅助任务（重试未转链旧条目 / 补数字ID）耗时且确定性差，每 5 分钟才做一次，
+    // 避免每分钟的 alarm 采集被大淘客慢响应拖到超时/重叠；retry=1 强制全套重试时不受此限。
+    let auxDue = false;
+    if (mode === 'cron') {
+      if (!db) {
+        auxDue = true;
+      } else {
+        try {
+          const auxRow = await db.prepare('SELECT v FROM line_meta WHERE k = ?1').bind('aux').first();
+          let lastAux = 0;
+          try { lastAux = auxRow && auxRow.v ? (JSON.parse(auxRow.v).at || 0) : 0; } catch (_) {}
+          auxDue = retryAll || !lastAux || (Date.now() - lastAux > AUX_GAP_MS);
+          if (auxDue && !retryAll) {
+            await db.prepare('INSERT INTO line_meta(k, v) VALUES(?1, ?2) ON CONFLICT(k) DO UPDATE SET v=?2')
+              .bind('aux', JSON.stringify({ at: Date.now() })).run();
+          }
+        } catch (_) { auxDue = false; }
+      }
+    }
+
     // 定时任务重试「未转链的旧条目」：补上"首次转链失败后掉出最新页、永不重试"的缺口。
     // 每次修 6 条，多跑几轮即可把沉淀的空口令条目全部救回；成功才更新，失败保持原样。
     let retried = 0;
-    if (mode === 'cron') {
+    if (mode === 'cron' && auxDue) {
       const staleAll = Array.from(mapped.values()).filter(x => !x.converted && x.id);
       const stale = staleAll.slice(0, retryAll ? 120 : 6);
       if (stale.length) {
@@ -684,14 +705,14 @@ export async function onRequest(context) {
       else await notifyLine(env, meta.updatedAt, added, meta.rev);
     }
 
-    // 定时任务顺带补齐数字ID，用户点二维码时就能秒出（3 条一批，避免打满出站连接）
-    if (mode === 'cron' && stored.ok) {
-      const need = merged.filter(x => !x.numId && x.id).slice(0, 6);
+    // 定时任务顺带补齐数字ID，用户点二维码时就能秒出（3 条一批，避免打满出站连接；随辅助任务 5 分钟一次）
+    if (mode === 'cron' && stored.ok && auxDue) {
+      const need = merged.filter(x => !x.numId && x.id).slice(0, retryAll ? 30 : 4);
       if (need.length) {
         let any = false;
         for (let i = 0; i < need.length; i += 3) {
           const chunk = need.slice(i, i + 3);
-          const got = await Promise.all(chunk.map(x => resolveNumId(x.id, ctx, env, 8000).then(n => { if (n) x.numId = n; return !!n; }).catch(() => false)));
+          const got = await Promise.all(chunk.map(x => resolveNumId(x.id, ctx, env, 6000).then(n => { if (n) x.numId = n; return !!n; }).catch(() => false)));
           if (got.some(Boolean)) any = true;
         }
         if (any) {
