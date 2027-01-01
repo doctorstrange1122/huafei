@@ -64,6 +64,10 @@
         .ios-device input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]), .ios-device textarea, .ios-device select { font-size: 16px !important; }
         /* 消除 iOS 双击缩放与点击延迟 */
         button, .header h1, .main-tab, .announce-banner, .key-apply-link, .common-id-display { touch-action: manipulation; }
+        /* 线报实时更新提示条：仅下滑阅读时出现，点击查看新内容 */
+        .line-new-pill { position: fixed; left: 50%; top: calc(64px + env(safe-area-inset-top, 0px)); transform: translate(-50%, -12px); z-index: 300; display: none; padding: 8px 16px; border: 0; border-radius: 999px; background: var(--accent, #2b6cff); color: #fff; font-size: 13px; font-weight: 600; box-shadow: 0 6px 18px rgba(0,0,0,.22); cursor: pointer; white-space: nowrap; }
+        .line-new-pill.show { display: block; animation: linePillIn .18s ease-out forwards; }
+        @keyframes linePillIn { from { opacity: 0; transform: translate(-50%, -12px); } to { opacity: 1; transform: translate(-50%, 0); } }
     </style>
 </head>
 <body>
@@ -1059,7 +1063,7 @@
             return window._h5qLoading;
         }
     </script>
-    <script src="assets/app.deae4651.js"></script>
+    <script src="assets/app.f72dd31e.js"></script>
 
     <!-- ====== 密钥激活系统 ====== -->
     
