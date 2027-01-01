@@ -43,17 +43,32 @@ export async function onRequestPost(context) {
         if (!nickname || nickname.length > 20) return json({ success: false, error: '请填写昵称（20 字以内）' }, 400);
         if (!deviceId || deviceId.length > 80) return json({ success: false, error: '参数不完整' }, 400);
 
+        const apps = await keyList(env, 'apply:');
+        const allApps = apps.map(x => x.obj).filter(Boolean);
+
         // 续期申请：原码必须真实存在
         if (type === 'renew') {
             if (!renewKey) return json({ success: false, error: '请填写要续期的密钥' }, 400);
             const kd = await keyGet(env, `key:${renewKey}`);
             if (!kd) return json({ success: false, error: '密钥不存在，请核对后重试' }, 400);
             if (kd.revoked) return json({ success: false, error: '该密钥已作废，无法续期' }, 400);
+
+            // 同一密钥不允许重复提交续期：已有待审核的续期申请 → 返回该编号，前端直接带入查询
+            const pendingRenew = allApps.find(x => x.type === 'renew' && x.status === 'pending' && String(x.renewKey || '').toUpperCase() === renewKey);
+            if (pendingRenew) {
+                return json({ success: false, error: `该密钥已有待审核的续期申请（编号 ${pendingRenew.id}），请勿重复提交`, existingId: pendingRenew.id }, 409);
+            }
+            // 已续期且仍在有效期内：不允许再次续期，避免反复刷新有效期
+            if (kd.expireAt && kd.expireAt > Date.now()) {
+                const renewed = allApps.some(x => x.type === 'renew' && x.status === 'approved' && String(x.renewKey || '').toUpperCase() === renewKey);
+                if (renewed) {
+                    return json({ success: false, error: '该密钥已续期并在有效期内，到期后再申请续期' }, 409);
+                }
+            }
         }
 
         // 限频：同一设备最多 2 条待审核申请，防刷
-        const apps = await keyList(env, 'apply:');
-        const pendingOfDevice = apps.filter(x => x.obj && x.obj.deviceId === deviceId && x.obj.status === 'pending').length;
+        const pendingOfDevice = allApps.filter(x => x.deviceId === deviceId && x.status === 'pending').length;
         if (pendingOfDevice >= 2) {
             return json({ success: false, error: '您已有待审核的申请，请等待处理后再提交' }, 429);
         }

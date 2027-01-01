@@ -284,6 +284,12 @@
                 queryApply();
             } else {
                 errEl.textContent = d.error || '提交失败，请稍后重试';
+                // 同一密钥已有待审核续期申请时，后端会返回原申请编号，直接带入查询
+                if (d.existingId) {
+                    document.getElementById('queryId').value = d.existingId;
+                    localStorage.setItem(STORE_LAST_ID, d.existingId);
+                    queryApply();
+                }
             }
         } catch (e) {
             errEl.textContent = '网络异常，请检查网络后重试';

@@ -108,6 +108,15 @@ export async function onRequestPost(context) {
     // renew：对原密钥重设有效期（设备绑定不变）
     const kd = await keyGet(env, `key:${a.renewKey}`);
     if (!kd) return json({ success: false, error: '原密钥已不存在' }, 404);
+
+    // 防重复续期：同一密钥已有其他续期申请通过且当前仍在有效期内，拒绝重复批准
+    const allApps = (await keyList(env, 'apply:')).map(x => x.obj).filter(Boolean);
+    const sameKeyApps = allApps.filter(x => x.type === 'renew' && x.id !== id &&
+        String(x.renewKey || '').toUpperCase() === String(a.renewKey || '').toUpperCase());
+    if (sameKeyApps.some(x => x.status === 'approved') && kd.expireAt && kd.expireAt > now) {
+        return json({ success: false, error: '该密钥已由其他申请完成续期，请勿重复批准' }, 409);
+    }
+
     kd.expireAt = expireAt;
     kd.durationDays = days;
     // 续期申请：原密钥没有备注时，用申请昵称补上（已有备注不覆盖）
@@ -117,6 +126,16 @@ export async function onRequestPost(context) {
     a.days = days;
     a.expireAt = expireAt;
     await keyPut(env, `apply:${id}`, a);
+
+    // 同一密钥其他待审核的续期申请自动关闭，避免管理员再重复批准
+    for (const other of sameKeyApps) {
+        if (other.status === 'pending') {
+            other.status = 'rejected';
+            other.processedAt = now;
+            other.rejectReason = '同一密钥已由其他申请完成续期，本条自动关闭';
+            await keyPut(env, `apply:${other.id}`, other);
+        }
+    }
     return json({ success: true, status: 'approved', type: 'renew', key: a.renewKey, days, expireAt });
 }
 
