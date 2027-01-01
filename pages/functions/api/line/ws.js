@@ -39,16 +39,6 @@ export async function onRequest(context) {
     }
   }
 
-  // 临时诊断：GET /api/line/ws?pushtest=1 手动触发一次线报频道广播（验证用）
-  if (url.searchParams.get('pushtest') === '1') {
-    try {
-      const r = await env.SYNC_HUB.get(id).fetch('https://do/notify?type=line&at=' + Date.now() + '&added=0&rev=0', { method: 'POST' });
-      return json({ ok: true, do: await r.text() });
-    } catch (e) {
-      return json({ ok: false, error: '实时服务暂不可用' }, 503);
-    }
-  }
-
   const upgrade = (request.headers.get('Upgrade') || '').toLowerCase();
   if (upgrade !== 'websocket') {
     return json({ ok: false, error: '需要 WebSocket 升级请求' }, 426);
