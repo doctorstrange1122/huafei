@@ -4,6 +4,17 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#6b82a0">
+<script>
+        // 标记 iOS 设备（含 iPadOS 桌面版 UA）：仅用于 iOS 专属适配样式，不影响安卓/鸿蒙
+        (function () {
+            try {
+                if (/iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+                    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+                    document.documentElement.className += ' ios-device';
+                }
+            } catch (e) {}
+        })();
+</script>
 <title>申请密钥</title>
 <style>
     :root {
@@ -87,6 +98,12 @@
         transition: opacity .2s; pointer-events: none; z-index: 9999;
     }
     .toast.show { opacity: 1; }
+</style>
+<style>
+    /* iOS Safari 聚焦小于 16px 的输入框会自动放大页面，仅 iOS 统一调到 16px 防止页面被顶偏 */
+    .ios-device input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), .ios-device textarea, .ios-device select { font-size: 16px !important; }
+    /* 消除 iOS 双击缩放与点击延迟 */
+    button, .back-btn, a { touch-action: manipulation; }
 </style>
 </head>
 <body>
@@ -208,7 +225,7 @@
             sel.removeAllRanges();
             sel.addRange(range);
             ta.setSelectionRange(0, text.length);
-            try { document.execCommand('copy'); toast('已复制'); } catch (e) { toast('复制失败，请长按手动复制'); }
+            try { var _ok = document.execCommand('copy'); toast(_ok === false ? '复制失败，请长按手动复制' : '已复制'); } catch (e) { toast('复制失败，请长按手动复制'); }
             document.body.removeChild(ta);
             sel.removeAllRanges();
         }

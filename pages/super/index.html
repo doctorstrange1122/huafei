@@ -10,11 +10,61 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="秒杀商品奖励">
     <meta name="theme-color" content="#6b82a0">
+    <script>
+        // 标记 iOS 设备（含 iPadOS 桌面版 UA）：仅用于 iOS 专属适配样式，不影响安卓/鸿蒙
+        (function () {
+            try {
+                if (/iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+                    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+                    document.documentElement.className += ' ios-device';
+                }
+            } catch (e) {}
+        })();
+    </script>
     <title>奖励汇总</title>
+    <script>
+        // iOS 12/13 的 Safari 没有 Promise.any（Safari 14 起才有），补一个最小实现，避免旧 iPhone 解析短链必失败
+        if (typeof Promise.any !== 'function') {
+            Promise.any = function (iterable) {
+                return new Promise(function (resolve, reject) {
+                    var items = Array.from(iterable || []);
+                    var total = items.length;
+                    if (!total) {
+                        var emptyErr = new Error('All promises were rejected');
+                        emptyErr.name = 'AggregateError';
+                        emptyErr.errors = [];
+                        reject(emptyErr);
+                        return;
+                    }
+                    var left = total, errs = new Array(total);
+                    items.forEach(function (item, i) {
+                        Promise.resolve(item).then(resolve, function (err) {
+                            errs[i] = err;
+                            left--;
+                            if (left === 0) {
+                                var e = new Error('All promises were rejected');
+                                e.name = 'AggregateError';
+                                e.errors = errs;
+                                reject(e);
+                            }
+                        });
+                    });
+                });
+            };
+        }
+    </script>
     <!-- 提前与签名/中转服务建连，省掉首次点击时的 DNS/TCP/TLS 握手时间 -->
     <link rel="preconnect" href="https://app.flshop.cn" crossorigin>
     <link rel="stylesheet" href="assets/app.b0b0de0a.css">
     <link rel="stylesheet" href="assets/app.40ab4dd3.css">
+    <style>
+        /* iOS 14.4 及更早 Safari 不支持 inset 简写：补全四边定位，避免遮罩/预览层错位 */
+        #keyApplyOverlay, #lineToast, .qj-overlay, .qr-lightbox, #iosGestureMask { top: 0; right: 0; bottom: 0; left: 0; }
+        /* iOS Safari 聚焦小于 16px 的输入框会自动放大页面，仅 iOS 统一调到 16px 防止页面被顶偏 */
+        .ios-device input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]), .ios-device textarea, .ios-device select { font-size: 16px !important; }
+        /* 消除 iOS 双击缩放与点击延迟 */
+        button, .header h1, .main-tab, .announce-banner, .key-apply-link, .common-id-display { touch-action: manipulation; }
+    </style>
 </head>
 <body>
     <div id="keyActivateOverlay">
@@ -988,16 +1038,28 @@
             if (window.Html5Qrcode) return Promise.resolve();
             if (window._h5qLoading) return window._h5qLoading;
             window._h5qLoading = new Promise(function (resolve, reject) {
-                var s = document.createElement('script');
-                s.src = 'https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js';
-                s.onload = function () { resolve(); };
-                s.onerror = function () { window._h5qLoading = null; reject(new Error('扫码组件加载失败')); };
-                document.head.appendChild(s);
+                function load(src, fallback) {
+                    var s = document.createElement('script');
+                    s.async = true;
+                    s.src = src;
+                    s.onload = function () {
+                        if (window.Html5Qrcode) { resolve(); }
+                        else if (fallback) { load(fallback, null); }
+                        else { window._h5qLoading = null; reject(new Error('扫码组件加载失败')); }
+                    };
+                    s.onerror = function () {
+                        if (fallback) { load(fallback, null); }
+                        else { window._h5qLoading = null; reject(new Error('扫码组件加载失败')); }
+                    };
+                    document.head.appendChild(s);
+                }
+                // 优先同源本地文件（国内访问快、不依赖 jsDelivr），失败再回退 CDN
+                load('assets/html5-qrcode.2.3.8.min.js', 'https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js');
             });
             return window._h5qLoading;
         }
     </script>
-    <script src="assets/app.4954b046.js"></script>
+    <script src="assets/app.deae4651.js"></script>
 
     <!-- ====== 密钥激活系统 ====== -->
     
