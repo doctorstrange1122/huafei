@@ -92,7 +92,9 @@ export async function onRequestPost(context) {
         const keyData = {
             key, activated: true, revoked: false,
             deviceId: a.deviceId, activatedAt: now, createdAt: now,
-            expireAt, durationDays: days, fromApply: id
+            expireAt, durationDays: days, fromApply: id,
+            // 申请时填写的昵称直接作为该密钥的备注
+            note: a.nickname || '', noteAt: a.nickname ? now : 0
         };
         await keyPut(env, `key:${key}`, keyData);
         a.status = 'approved';
@@ -108,6 +110,8 @@ export async function onRequestPost(context) {
     if (!kd) return json({ success: false, error: '原密钥已不存在' }, 404);
     kd.expireAt = expireAt;
     kd.durationDays = days;
+    // 续期申请：原密钥没有备注时，用申请昵称补上（已有备注不覆盖）
+    if (!kd.note && a.nickname) { kd.note = a.nickname; kd.noteAt = now; }
     await keyPut(env, `key:${a.renewKey}`, kd);
     a.status = 'approved';
     a.days = days;
