@@ -28,6 +28,8 @@ const CORS = {
 };
 
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: CORS });
+// 可被浏览器/边缘短缓存的响应（view 模式用：20s 内重复请求直接命中）
+const jsonCached = (obj, maxAge = 20) => new Response(JSON.stringify(obj), { status: 200, headers: { ...CORS, 'Cache-Control': 'public, max-age=' + maxAge } });
 
 async function md5Hex(str) {
   const buf = await crypto.subtle.digest('MD5', new TextEncoder().encode(str));
@@ -336,6 +338,16 @@ export async function onRequest(context) {
 
   // 直接读缓存
   if (mode === 'view') {
+    // 边缘短缓存（20s）：多人/多次进入直接命中，不用每次读 KV；带 _r 的时间戳请求（手动刷新）绕过
+    const edgeCache = (typeof caches !== 'undefined' && caches.default) ? caches.default : null;
+    const edgeKey = edgeCache ? new Request(new URL('/api/line?mode=view&edge=v1', request.url).toString(), { method: 'GET' }) : null;
+    const bypassEdge = sp.has('_r');
+    if (edgeCache && !bypassEdge) {
+      try {
+        const hit = await edgeCache.match(edgeKey);
+        if (hit) return hit;
+      } catch (_) {}
+    }
     // 缓存为空或过旧 → 后台补一次再返回，避免打开就是空列表
     if (!cached.length || age > VIEW_TTL) {
       try {
@@ -354,7 +366,13 @@ export async function onRequest(context) {
         return json({ ok: true, source: 'cache', updatedAt: meta.updatedAt, count: cached.length, items: cached, warn: '拉取失败，展示缓存' });
       }
     }
-    return json({ ok: true, source: 'cache', age, updatedAt: meta.updatedAt, count: cached.length, items: cached });
+    // 浏览器/边缘短缓存 20s（无 _r 的常规进入）；手动刷新带 _r 时返回 no-store 实时数据
+    if (bypassEdge) {
+      return json({ ok: true, source: 'cache', age, updatedAt: meta.updatedAt, count: cached.length, items: cached });
+    }
+    const resp = jsonCached({ ok: true, source: 'cache', age, updatedAt: meta.updatedAt, count: cached.length, items: cached }, 20);
+    if (edgeCache) { try { context.waitUntil(edgeCache.put(edgeKey, resp.clone())); } catch (_) {} }
+    return resp;
   }
 
   // 用户手动刷新 / 定时任务 / 回填

@@ -1,9 +1,9 @@
 // 线报图片代理：解决图源（sr.ffquan.cn 等小厂 CDN）在部分网络下加载失败的问题。
 // GET /api/img?u=<urlencoded 图片URL>&w=<缩略图宽度(可选)>&debug=1(调试)
-// - 结果经 CF 边缘 Cache 缓存 1 天，同图第二次请求直接命中缓存，不回源、不写 KV。
-// - w=200 时缩略图 ≈4KB（原图 1280px ≈70KB），首屏快 16 倍。
-// - 缩图三级回退：图源自带缩图参数（七牛 imageMogr2，部分来源 IP 会 403）
-//   → wsrv.nl 公共缩图服务 → 原图直出。
+// - 结果经 CF 边缘 Cache 缓存 7 天，同图第二次请求直接命中缓存，不回源。
+// - 带 w 时：图源直连 与 wsrv.nl 缩略图 并行竞速，谁先成功用谁：
+//   图源直连通常 0.1-0.3s（原图 60-200KB），缩图（wsrv 冷图 2-13s）仅在直连失败时兜底，
+//   避免慢缩图把首屏图片拖到十几秒。实测图源自带缩图参数（qiniu imageMogr2）恒 403，已去掉。
 // - 只允许代理白名单域名。
 const ALLOW = /(^|\.)(ffquan\.cn|alicdn\.com|taobaocdn\.com|tbcdn\.cn|dataoke\.com)$/i;
 
@@ -36,40 +36,52 @@ export async function onRequest(context) {
   const dbg = url.searchParams.get('debug') === '1';
   const log = [];
 
-  // 每级独立超时（图源参数试探 4s / wsrv 缩图 14s / 原图 8s），
-  // 避免单级卡死把整条回退链拖垮（此前全局 20s 超时导致冷图偶发整体失败）。
-  const tryFetch = async (target, label, ms) => {
-    const ctrl = new AbortController();
+  // 单次抓取：独立超时；成功返回 Response，失败/非 2xx 返回 null
+  const launch = (target, label, ms, ctrl) => {
     const timer = setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, ms || 10000);
-    try {
-      const r = await fetch(target, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: ctrl.signal });
-      log.push(label + '=' + r.status);
-      if (r.ok) return r;
-      try { r.body && r.body.cancel && r.body.cancel(); } catch (_) {}
-      return null;
-    } catch (e) {
-      log.push(label + '=ERR(' + String(e && e.message || e).slice(0, 60) + ')');
-      return null;
-    } finally {
-      clearTimeout(timer);
-    }
+    return fetch(target, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: ctrl.signal })
+      .then((r) => {
+        log.push(label + '=' + r.status);
+        if (r.ok) return r;
+        try { r.body && r.body.cancel && r.body.cancel(); } catch (_) {}
+        return null;
+      })
+      .catch((e) => {
+        log.push(label + '=ERR(' + String(e && e.message || e).slice(0, 60) + ')');
+        return null;
+      })
+      .finally(() => clearTimeout(timer));
   };
 
+  // 并发竞速：第一个成功的结果获胜，其余请求中止
+  const race = (specs) => new Promise((resolve) => {
+    let left = specs.length;
+    let done = false;
+    const ctrls = specs.map(() => new AbortController());
+    specs.forEach((sp, i) => {
+      launch(sp.url, sp.label, sp.ms, ctrls[i]).then((r) => {
+        if (done) { try { r && r.body && r.body.cancel && r.body.cancel(); } catch (_) {} return; }
+        if (r) {
+          done = true;
+          ctrls.forEach((c, j) => { if (j !== i) { try { c.abort(); } catch (_) {} } });
+          resolve(r);
+        } else if (--left === 0) {
+          resolve(null);
+        }
+      });
+    });
+  });
+
   try {
-    // ① 图源自带缩图参数（七牛 imageMogr2）
     let r = null;
     if (w) {
-      const qiniu = u + (u.indexOf('?') === -1 ? '?' : '&') + 'imageMogr2/thumbnail/' + w + 'x/quality/75';
-      r = await tryFetch(qiniu, 'qiniu', 4000);
-    }
-    // ② wsrv.nl 公共缩图服务（冷图首次拉取可能较慢，给足时间）
-    if (!r && w) {
       const wsrv = 'https://wsrv.nl/?url=' + encodeURIComponent(u) + '&w=' + w + '&q=75&output=jpg';
-      r = await tryFetch(wsrv, 'wsrv', 14000);
-    }
-    // ③ 原图直出
-    if (!r) {
-      r = await tryFetch(u, 'origin', 8000);
+      r = await race([
+        { url: u, label: 'origin', ms: 8000 },     // 图源直连（通常最快）
+        { url: wsrv, label: 'wsrv', ms: 14000 },   // 缩图服务兜底
+      ]);
+    } else {
+      r = await launch(u, 'origin', 8000, new AbortController());
     }
     if (!r) {
       return new Response('all sources failed: ' + log.join(' '), { status: 502, headers: { 'Cache-Control': 'no-store' } });
@@ -79,7 +91,7 @@ export async function onRequest(context) {
     const resp = new Response(buf, {
       headers: {
         'Content-Type': r.headers.get('Content-Type') || 'image/jpeg',
-        'Cache-Control': 'public, max-age=86400',
+        'Cache-Control': 'public, max-age=604800',
         'Access-Control-Allow-Origin': '*',
         'X-Img-Source': log.join(' '),
       },
