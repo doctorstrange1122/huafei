@@ -1,0 +1,231 @@
+:root{
+    --accent:#2b6cff; --accent-2:#4d8bff; --bg:#f4f6fa; --card:#ffffff;
+    --text:#1f2733; --sub:#7a8699; --border:#e6eaf0; --field:#f7f9fc;
+    /* 供 Toast 风格编辑/删除弹窗复用（与主界面自设区一致） */
+    --card-bg:#ffffff; --text-title:#1f2733; --text-main:#1f2733;
+    --input-border:#e6eaf0; --input-bg:#f7f9fc; --input-focus:#2b6cff;
+    --weak-bg:#eef1f6; --text-sub:#7a8699; --weak-border:#e6eaf0;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    background:var(--bg);color:var(--text);min-height:100vh;
+    display:flex;flex-direction:column;align-items:center;
+    padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  }
+  .topbar{
+    width:100%;max-width:560px;display:flex;align-items:center;gap:10px;
+    padding:14px 16px 6px;
+  }
+  .back-btn{
+    border:none;background:var(--card);color:var(--sub);font-size:13px;
+    padding:6px 12px;border-radius:20px;border:1px solid var(--border);cursor:pointer;
+  }
+  .topbar h1{font-size:17px;margin:0;font-weight:700;letter-spacing:.5px;}
+  .wrap{width:100%;max-width:560px;padding:10px 16px 40px;}
+
+  .card{
+    background:var(--card);border-radius:18px;padding:18px;
+    box-shadow:0 6px 24px rgba(43,108,255,.06);margin-bottom:16px;
+  }
+  .card-title{font-size:15px;font-weight:700;margin:0 0 12px;display:flex;align-items:center;gap:8px;}
+  .card-title .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);}
+
+  textarea#qrInput{
+    width:100%;min-height:205px;resize:vertical;font-size:15px;line-height:1.5;
+    padding:12px 14px;border:1.5px solid var(--border);border-radius:12px;
+    background:var(--field);color:var(--text);outline:none;font-family:inherit;
+    transition:border-color .2s;
+  }
+  textarea#qrInput:focus{border-color:var(--accent);}
+
+  .input-actions{display:flex;gap:10px;margin-top:12px;}
+  .input-actions button{
+    flex:1;border:none;border-radius:12px;padding:11px 0;font-size:14px;font-weight:600;
+    cursor:pointer;transition:transform .08s,opacity .2s;
+  }
+  .input-actions button:active{transform:scale(.97);}
+  .btn-paste{background:linear-gradient(135deg,var(--accent),var(--accent-2));color:#fff;}
+  .btn-clear{background:#eef1f6;color:var(--sub);}
+  .btn-copy{background:#eef1f6;color:var(--sub);}
+
+  /* Toast 提示（样式与实现对齐主界面 super_index.html） */
+  .toast{
+    position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);
+    background:rgba(0,0,0,.75);color:#fff;padding:12px 24px;border-radius:8px;
+    font-size:14px;z-index:9999;opacity:0;transition:opacity .3s;
+    pointer-events:none;max-width:80%;text-align:center;word-break:break-all;
+  }
+  .toast.show{opacity:1;}
+
+  /* 淘口令检测提示行（位于粘贴/清空按钮下方） */
+  .tkl-row{display:none;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;}
+  .tkl-row.show{display:flex;}
+  .tkl-hint{font-size:13px;color:#ff5000;font-weight:600;}
+
+  .qr-stage{display:flex;flex-direction:column;align-items:center;padding:6px 0 4px;}
+  .qr-img-box{
+    width:280px;border-radius:16px;background:#fff;
+    display:flex;align-items:center;justify-content:center;
+    border:1px solid var(--border);position:relative;overflow:hidden;
+    min-height:120px;
+  }
+  .qr-img-box img{width:100%;display:block;}
+  .qr-empty{color:#c2c9d4;font-size:13px;text-align:center;padding:40px 20px;}
+  .qr-tip{font-size:12px;color:var(--sub);margin-top:10px;text-align:center;}
+  /* 淘口令转链接按钮（行内小按钮） */
+  .tkl-btn{
+    display:inline-block;margin:0;padding:7px 16px;border:none;border-radius:999px;
+    background:linear-gradient(135deg,#ff7a00,#ff5000);color:#fff;
+    font-size:13px;font-weight:600;cursor:pointer;box-shadow:0 3px 10px rgba(255,80,0,.3);
+    white-space:nowrap;flex-shrink:0;
+  }
+  .tkl-btn:active{transform:scale(.96);opacity:.9;}
+  .tkl-btn:disabled{opacity:.55;}
+  .qr-save-hint{font-size:12px;color:var(--accent);margin-top:4px;text-align:center;font-weight:600;}
+
+  /* 二维码与功能按钮左右排列（按钮右侧垂直居中） */
+  .qr-flex{display:flex;align-items:center;justify-content:center;gap:18px;width:100%;}
+  .fab-col{display:flex;flex-direction:column;align-items:center;gap:6px;flex-shrink:0;}
+  .fab-label{font-size:11px;color:var(--sub);font-weight:600;}
+  .jump-fab{
+    width:52px;height:52px;border-radius:50%;border:none;
+    background:linear-gradient(135deg,#ff7a00,#ff5000);color:#fff;
+    font-size:22px;font-weight:700;line-height:1;
+    display:flex;align-items:center;justify-content:center;
+    box-shadow:0 6px 16px rgba(255,80,0,.45);
+    cursor:pointer;transition:transform .08s,box-shadow .2s,opacity .2s;
+  }
+  .jump-fab:active{transform:scale(.9);}
+  .jump-fab:disabled{opacity:.35;cursor:not-allowed;box-shadow:none;}
+
+  /* 美化面板 */
+  .beauty-toggle{
+    width:100%;border:1px dashed var(--border);background:#fafbfd;color:var(--sub);
+    border-radius:12px;padding:11px;font-size:14px;font-weight:600;cursor:pointer;margin-bottom:4px;
+    display:flex;align-items:center;justify-content:space-between;
+  }
+  .beauty-panel{display:none;margin-top:12px;}
+  .beauty-panel.show{display:block;}
+  /* 选项卡 */
+  .tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin-bottom:6px;overflow-x:auto;}
+  .tabs button{
+    flex:1;border:none;background:transparent;color:var(--sub);font-size:14px;font-weight:600;
+    padding:10px 4px;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap;
+  }
+  .tabs button.active{color:var(--accent);border-bottom-color:var(--accent);}
+  .tab-page{display:none;}
+  .tab-page.show{display:block;}
+
+  .field-row{display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid #f0f3f8;gap:10px;}
+  .field-row:last-child{border-bottom:none;}
+  .field-label{font-size:14px;color:var(--text);flex-shrink:0;}
+  .field-label small{display:block;color:var(--sub);font-size:11px;margin-top:2px;font-weight:400;}
+  .seg{display:flex;background:#eef1f6;border-radius:10px;padding:3px;gap:3px;flex-wrap:wrap;justify-content:flex-end;}
+  .seg button{
+    border:none;background:transparent;color:var(--sub);font-size:13px;padding:6px 12px;
+    border-radius:8px;cursor:pointer;transition:.15s;font-weight:600;
+  }
+  .seg button.active{background:#fff;color:var(--accent);box-shadow:0 1px 4px rgba(0,0,0,.08);}
+  input[type=color]{width:40px;height:32px;border:1px solid var(--border);border-radius:8px;background:#fff;padding:2px;cursor:pointer;}
+  .color-switch{display:flex;align-items:center;gap:10px;}
+  .logo-box{display:flex;align-items:center;gap:10px;}
+  .logo-prev{width:38px;height:38px;border-radius:8px;border:1px solid var(--border);background:#f7f9fc;object-fit:cover;display:none;}
+  .logo-btn{font-size:13px;color:var(--accent);background:#eef3ff;border:none;padding:7px 12px;border-radius:9px;cursor:pointer;font-weight:600;font-family:inherit;}
+  /* file input 直接作为按钮：真实可见 + 真实用户手势，才能触发 App WebView 原生文件选择器 */
+  input.logo-btn{margin:0;padding:0;color:var(--accent);}
+  input.logo-btn::file-selector-button{
+    font:inherit;font-weight:600;color:var(--accent);background:transparent;
+    border:none;padding:7px 12px;border-radius:9px;cursor:pointer;
+  }
+  .num-input{
+    width:92px;border:1.5px solid var(--border);border-radius:10px;padding:8px 10px;
+    font-size:14px;color:var(--text);background:var(--field);outline:none;text-align:right;
+  }
+  .num-input:focus{border-color:var(--accent);}
+  select.pretty{
+    border:1.5px solid var(--border);border-radius:10px;padding:8px 10px;font-size:14px;
+    color:var(--text);background:var(--field);outline:none;
+  }
+  .txt-input{
+    flex:1;min-width:0;border:1.5px solid var(--border);border-radius:10px;padding:8px 10px;
+    font-size:14px;color:var(--text);background:var(--field);outline:none;
+  }
+  .txt-input:focus{border-color:var(--accent);}
+  .switch{position:relative;width:46px;height:26px;flex-shrink:0;}
+  .switch input{opacity:0;width:0;height:0;}
+  .switch .slider{
+    position:absolute;inset:0;background:#d7dde7;border-radius:26px;transition:.2s;cursor:pointer;
+  }
+  .switch .slider:before{
+    content:"";position:absolute;width:22px;height:22px;border-radius:50%;background:#fff;
+    top:2px;left:2px;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.2);
+  }
+  .switch input:checked + .slider{background:var(--accent);}
+  .switch input:checked + .slider:before{transform:translateX(20px);}
+
+  /* iOS 手势遮罩 */
+  #iosMask{position:fixed;inset:0;background:rgba(0,0,0,.78);display:none;align-items:center;justify-content:center;flex-direction:column;z-index:99999;color:#fff;text-align:center;padding:30px;}
+  #iosMask .big{font-size:20px;font-weight:700;margin-bottom:8px;}
+  #iosMask .sub{font-size:14px;opacity:.85;}
+
+  /* 快捷跳转 */
+  .qj-row{display:flex;gap:12px;margin-top:4px;flex-wrap:wrap;}
+  .qj-btn{
+    flex:1;min-width:120px;height:30px;padding:0 8px;border:none;border-radius:10px;
+    font-size:14px;font-weight:700;cursor:pointer;
+    background:linear-gradient(135deg,var(--accent),var(--accent-2));color:#fff;
+    box-shadow:0 4px 14px rgba(43,108,255,.25);transition:transform .08s;
+    display:flex;align-items:center;justify-content:center;overflow:hidden;
+    -webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;
+  }
+  .qj-btn:active{transform:scale(.97);}
+  .qj-btn.blank{background:#eef1f6;color:var(--sub);box-shadow:none;}
+  .qj-name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+  .qj-hint{font-size:12px;color:var(--sub);margin:8px 0 0;line-height:1.5;}
+
+  /* 长按操作菜单（插入/编辑/删除，与主界面自设区一致） */
+  .self-menu{position:fixed;z-index:1300;min-width:124px;background:#fff;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,0.22);padding:6px;display:none;}
+  .self-menu.show{display:block;}
+  .self-menu .self-menu-item{display:block;width:100%;padding:10px 14px;font-size:14px;font-weight:600;text-align:left;border:none;background:none;border-radius:8px;color:#333;cursor:pointer;font-family:inherit;}
+  .self-menu .self-menu-item:active{background:#eef1f5;}
+  .self-menu .self-menu-item.danger{color:#c0392b;}
+
+  /* Toast 风格编辑/删除弹窗（与主界面自设区一致） */
+  .custom-text-modal{display:none;position:fixed;top:0;left:0;width:100%;height:100%;z-index:10000;align-items:center;justify-content:center;}
+  .custom-text-modal.active{display:flex;}
+  .custom-text-overlay{position:absolute;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.55);}
+  .custom-text-card{position:relative;width:88%;max-width:360px;background:var(--card-bg);border-radius:16px;padding:22px;box-shadow:0 12px 40px rgba(0,0,0,0.25);z-index:1;}
+  .custom-text-title{font-size:16px;font-weight:700;color:var(--text-title);margin-bottom:16px;text-align:center;}
+  .custom-text-card input{width:100%;height:34px;padding:0 12px;border:2px solid var(--input-border);border-radius:10px;background:var(--input-bg);color:var(--text-main);font-size:15px;margin-bottom:18px;font-family:inherit;box-sizing:border-box;}
+  .custom-text-card input:focus{outline:none;border-color:var(--input-focus);}
+  .custom-text-actions{display:flex;gap:10px;}
+  .custom-text-actions button{flex:1;height:44px;border:none;border-radius:10px;font-size:15px;font-weight:600;cursor:pointer;font-family:inherit;}
+  .custom-text-actions .btn-cancel{background:var(--weak-bg);color:var(--text-sub);}
+  .custom-text-actions .btn-confirm{background:linear-gradient(135deg,#7a93ac,#6b82a0);color:#fff;}
+  .custom-text-actions .btn-cancel:active{background:var(--weak-border);}
+  .custom-text-actions .btn-confirm:active{background:#5f7590;}
+
+  /* 确认 / 参数弹层（toast 风格居中卡片） */
+  .qj-overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:9998;padding:24px;}
+  .qj-overlay.show{display:flex;}
+  .qj-confirm-box,.qj-panel-box{background:#fff;border-radius:16px;padding:20px;width:100%;max-width:340px;box-shadow:0 12px 40px rgba(0,0,0,.25);}
+  .qj-confirm-msg{font-size:15px;font-weight:600;text-align:center;margin-bottom:16px;line-height:1.5;}
+  .qj-confirm-btns{display:flex;gap:10px;}
+  .qj-confirm-btns button{flex:1;border:none;border-radius:12px;padding:12px 0;font-size:14px;font-weight:700;cursor:pointer;}
+  #qjModifyBtn{background:#fff;color:var(--accent);border:1.5px solid var(--accent);}
+  #qjDirectBtn{background:linear-gradient(135deg,var(--accent),var(--accent-2));color:#fff;}
+  .qj-panel-title{font-size:16px;font-weight:700;margin-bottom:14px;text-align:center;}
+  .qj-field{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;}
+  .qj-field label{font-size:14px;color:var(--text);font-weight:600;flex-shrink:0;}
+  .qj-input-wrap{position:relative;flex:1;min-width:0;border:1.5px solid var(--border);border-radius:10px;background:var(--field);}
+  .qj-input-wrap:focus-within{border-color:var(--accent);}
+  .qj-field input{width:100%;border:none;background:transparent;padding:9px 10px;font-size:14px;outline:none;text-align:right;position:relative;z-index:2;}
+  /* 当前参数值显示为灰色背景，打字即覆盖，留空即沿用 */
+  .qj-ghost{position:absolute;right:10px;top:50%;transform:translateY(-50%);color:#aeb6c4;font-size:14px;pointer-events:none;z-index:1;max-width:calc(100% - 20px);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:right;}
+  .qj-panel-tip{font-size:12px;color:var(--sub);text-align:center;margin-bottom:14px;line-height:1.5;}
+  .qj-panel-btns{display:flex;gap:10px;margin-top:6px;}
+  .qj-panel-btns button{flex:1;border:none;border-radius:12px;padding:12px 0;font-size:14px;font-weight:700;cursor:pointer;}
+  #qjParamCancel{background:#eef1f6;color:var(--sub);}
+  #qjParamGo{background:linear-gradient(135deg,var(--accent),var(--accent-2));color:#fff;}
