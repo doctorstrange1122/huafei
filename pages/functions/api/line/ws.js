@@ -22,17 +22,39 @@ export async function onRequest(context) {
   const { request, env } = context;
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
 
-  const upgrade = (request.headers.get('Upgrade') || '').toLowerCase();
-  if (upgrade !== 'websocket') {
-    return json({ ok: false, error: '需要 WebSocket 升级请求' }, 426);
-  }
   if (!env.SYNC_HUB) {
     // 绑定未配置：前端据此自动降级为轮询，不影响线报查看
     return json({ ok: false, error: '实时服务未配置' }, 503);
   }
 
+  const url = new URL(request.url);
+  const id = env.SYNC_HUB.idFromName('huafei_line_feed');
+
+  // 诊断：GET /api/line/ws?stat=1 查看线报频道在线连接数与采集闹钟时间（不升级 WebSocket）
+  if (url.searchParams.get('stat') === '1') {
+    try {
+      return await env.SYNC_HUB.get(id).fetch('https://do/stat', { method: 'GET' });
+    } catch (e) {
+      return json({ ok: false, error: '实时服务暂不可用' }, 503);
+    }
+  }
+
+  // 临时诊断：GET /api/line/ws?pushtest=1 手动触发一次线报频道广播（验证用）
+  if (url.searchParams.get('pushtest') === '1') {
+    try {
+      const r = await env.SYNC_HUB.get(id).fetch('https://do/notify?type=line&at=' + Date.now() + '&added=0&rev=0', { method: 'POST' });
+      return json({ ok: true, do: await r.text() });
+    } catch (e) {
+      return json({ ok: false, error: '实时服务暂不可用' }, 503);
+    }
+  }
+
+  const upgrade = (request.headers.get('Upgrade') || '').toLowerCase();
+  if (upgrade !== 'websocket') {
+    return json({ ok: false, error: '需要 WebSocket 升级请求' }, 426);
+  }
+
   try {
-    const id = env.SYNC_HUB.idFromName('huafei_line_feed');
     return await env.SYNC_HUB.get(id).fetch(request);
   } catch (e) {
     return json({ ok: false, error: '实时服务暂不可用' }, 503);

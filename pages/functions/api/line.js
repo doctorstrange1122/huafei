@@ -578,8 +578,7 @@ export async function onRequest(context) {
         if (stored.skipped) { meta = stored.meta; }
         else if (stored.contentChanged) {
           meta = stored.meta;
-          if (context.waitUntil) context.waitUntil(notifyLine(env, meta.updatedAt, fresh.length, meta.rev));
-          else await notifyLine(env, meta.updatedAt, fresh.length, meta.rev);
+          await notifyLine(env, meta.updatedAt, fresh.length, meta.rev);
         }
         return json(stored.ok
           ? { ok: true, source: 'live', updatedAt: meta.updatedAt || Date.now(), count: merged.length, items: merged }
@@ -700,9 +699,9 @@ export async function onRequest(context) {
     meta = stored.meta || meta;
 
     // 有真实变化 → 广播给在线线报页（立即刷新，无需等轮询）
+    // 直接 await（内部 try/catch + 兜底）：保证广播请求真正发出后再结束函数，避免 waitUntil 被提前回收
     if (stored.contentChanged) {
-      if (context.waitUntil) context.waitUntil(notifyLine(env, meta.updatedAt, added, meta.rev));
-      else await notifyLine(env, meta.updatedAt, added, meta.rev);
+      await notifyLine(env, meta.updatedAt, added, meta.rev);
     }
 
     // 定时任务顺带补齐数字ID，用户点二维码时就能秒出（3 条一批，避免打满出站连接；随辅助任务 5 分钟一次）
